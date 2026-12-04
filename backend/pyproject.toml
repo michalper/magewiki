@@ -28,7 +28,7 @@ mcp = "^2.3"  # litellm's tool-calling path imports this internally; not declare
 # version coupling) entirely. Verified empirically: with _skip_mcp_handler=True, tool-calling works
 # regardless of the installed mcp version.
 pgvector = "^0.5"
-httpx = "^0.28"
+httpx = ">=0.28,<0.30"
 graphql-core = "^3.3"  # parses etc/schema.graphqls into structured facts (Query/Mutation fields), same role lxml plays for di.xml/events.xml
 prometheus-client = ">=0.21,<0.27"
 
