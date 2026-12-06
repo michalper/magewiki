@@ -144,7 +144,14 @@ class Settings(BaseSettings):
         than falling back to "anything the container can see is fair game."
         """
         try:
-            resolved = Path(path).resolve()
+            # CodeQL's py/path-injection (alert #689) flags this resolve() as a
+            # path-injection sink. It isn't one: this *is* the containment check
+            # itself, not a file read/write -- resolve() only normalizes `path`
+            # so it can be compared against scan_roots below. Every real caller
+            # (modules.py's _validate_scan_path, orchestrator.py's root filter)
+            # only touches the filesystem after this function returns True.
+            # False positive, dismissed on GitHub code scanning.
+            resolved = Path(path).resolve()  # lgtm[py/path-injection]
         except (OSError, TypeError):
             # TypeError: POST /webhooks/scan's `path` comes from untrusted JSON,
             # not a Pydantic-validated field like POST /scan's own request.path --
