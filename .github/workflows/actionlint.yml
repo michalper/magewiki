@@ -34,7 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Download actionlint
-        run: bash <(curl -sf https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+        # Direct download + checksum verification against actionlint's own
+        # published release checksum (sha256 reconfirmed against
+        # actionlint_1.7.12_checksums.txt on the v1.7.12 GitHub release),
+        # instead of piping the upstream download script into bash -- no
+        # runtime trust-on-first-use.
+        run: |
+          curl -sfLO https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint_1.7.12_linux_amd64.tar.gz" | sha256sum -c
+          tar xzf actionlint_1.7.12_linux_amd64.tar.gz actionlint
         shell: bash
       - name: Check workflow files
         run: ./actionlint -color

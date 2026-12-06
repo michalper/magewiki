@@ -2,7 +2,7 @@
 
 # base-builder-python doesn't ship atheris itself -- every OSS-Fuzz Python
 # project installs it explicitly in build.sh.
-pip3 install atheris
+pip3 install "atheris==3.1.0"
 
 # Installs backend/app as a real importable package (pyproject.toml already
 # declares `packages = [{ include = "app" }]`), so the fuzz harnesses below
