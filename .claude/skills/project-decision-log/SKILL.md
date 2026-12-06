@@ -5003,3 +5003,21 @@ locally-patched core Magento modules against the real `magento/magento2` monorep
 exactly as Phase 31 left it — this phase only removes the GitHub-rate-limit blocker that note
 named, it doesn't build the feature itself. That remains a separate, not-yet-scoped idea for a
 future session.
+
+**CodeQL `py/path-injection` alert #689 dismissed as a false positive (2026-12-06):** flagged
+`Path(path).resolve()` in `config.py`'s `is_within_scan_roots` as a path-injection sink. It isn't
+one — that function *is* the access-control check (documented in its own docstring as "the actual
+access-control check for POST /scan[/stream] and POST /webhooks/scan"); `resolve()` only
+normalizes the untrusted path so it can be compared against `scan_roots`, it never touches the
+filesystem for reads/writes. Every real caller (`modules.py`'s `_validate_scan_path`,
+`orchestrator.py`'s root filter) only accesses the filesystem after this function has returned
+`True` for the path. Suppressed with an inline `# lgtm[py/path-injection]` plus a rationale
+comment (matching the existing `# NOSONAR` convention already used elsewhere in this codebase for
+a different scanner's documented false positive), and dismissed on GitHub's code-scanning UI with
+the same reasoning. Separately, found while investigating this: the CodeQL `analyze` jobs showing
+FAILURE (not just "found alerts") on PR #96/#91 that same day was an unrelated config error —
+`.github/workflows/codeql.yml` pins `github/codeql-action/init` and `.../analyze` to the same
+version, and PR #91 (bumping only `.../analyze` to 4.39.5) left `init` at 4.39.4 on its own
+branch until merged, and CodeQL hard-errors on a version mismatch between the two steps in one
+run. Resolved by merging #91; worth grouping `github/codeql-action/*` bumps in Dependabot config
+to avoid repeating it.
