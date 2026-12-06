@@ -20,7 +20,14 @@
 # builder's loaded extensions, and the runner genuinely executes all three
 # interpreters at runtime (_pick_php_binary above), so neither stage can
 # skip them.
-FROM alpine:edge AS builder
+#
+# Digest-pinned (OpenSSF Scorecard's Pinned-Dependencies check) despite being
+# a rolling tag: the digest still freezes today's edge build, and Dependabot's
+# docker ecosystem entry for this directory re-resolves and bumps it on its
+# own weekly schedule -- so the apk package set inside still tracks edge's
+# latest, just via a reviewable PR instead of an implicit mutation on every
+# build.
+FROM alpine:edge@sha256:2dea97a48e36f00d50cb2bb9dda99384da355affd1e2041e85dcf20321d9cc83 AS builder
 
 # php8X-intl and php8X-pecl-pcov are for run_phpunit() only (see index.php) --
 # the one tool here that actually executes a scanned module's own test code
@@ -31,10 +38,8 @@ FROM alpine:edge AS builder
 # "Class IntlDateFormatter not found" error without it. pcov: a lightweight
 # coverage driver (no Xdebug overhead) PHPUnit auto-detects and uses for
 # --coverage-clover once loaded.
-# alpine:edge is a rolling base with no single fixed package-version set to
-# pin against (today's pin would be stale/unresolvable tomorrow) -- see the
-# FROM alpine:edge comment above for why edge, not a numbered release, is
-# required here in the first place.
+# See the FROM alpine:edge comment above for why edge, not a numbered
+# release, is required here, and for the digest-pin + Dependabot pairing.
 # hadolint ignore=DL3018
 RUN apk add --no-cache git unzip \
     php83 php83-phar php83-mbstring php83-tokenizer php83-ctype php83-dom \
@@ -86,7 +91,7 @@ RUN --mount=type=secret,id=github_token \
     && composer install --no-dev --no-interaction --prefer-source --no-progress
 
 
-FROM alpine:edge AS runner
+FROM alpine:edge@sha256:2dea97a48e36f00d50cb2bb9dda99384da355affd1e2041e85dcf20321d9cc83 AS runner
 
 # Only the runtime: the three php interpreters + tini. No composer, no git,
 # no unzip, no leftover composer-setup.php installer script -- this image is

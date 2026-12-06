@@ -5021,3 +5021,67 @@ version, and PR #91 (bumping only `.../analyze` to 4.39.5) left `init` at 4.39.4
 branch until merged, and CodeQL hard-errors on a version mismatch between the two steps in one
 run. Resolved by merging #91; worth grouping `github/codeql-action/*` bumps in Dependabot config
 to avoid repeating it.
+
+**Code-scanning backlog cleared, round 3 (2026-12-06):** ~200 open alerts on the security tab
+turned out to be almost entirely the same two already-triaged categories recurring (see the
+2026-11-07/09 "Code-scanning alert triage"/"Security tab triage" entries above), plus a handful of
+genuinely new/fixable items.
+
+- Real CVE fixed: `opt/analyzer/vendor/rector/rector/vendor/composer/installed.json` flagged
+  `symfony/filesystem v8.1.9` (CVE-2026-135803, a `Path::split()` traversal bug) — bundled *inside*
+  rector's own distributed package (rector ships a prefixed, pre-built `vendor/` tree committed to
+  its repo), not something `php-analyzer/composer.lock`'s own resolution of `symfony/filesystem`
+  controls. Confirmed by downloading `rectorphp/rector`'s GitHub zipball for several tags and
+  inspecting the bundled `vendor/composer/installed.json` directly: 2.8.4 (the version we had)
+  ships `v8.1.9` (vulnerable); 2.9.2 ships `v8.1.11` (one of the CVE's own listed fixed versions).
+  Bumped `rector/rector` `^2.0` → `^2.9` in `php-analyzer/composer.json`; composer (run via the
+  `composer:2` Docker image, since the host's local PHP 8.6 is outside every dependency's declared
+  platform range of 8.1–8.5) resolved it to 2.9.2 and, as an allowed side effect already permitted
+  by the existing `"magento/magento-coding-standard": "^41"` constraint, caught `magento-coding-
+  standard`'s lock up from a stale 31 to 41. Verified for real: built the `php-analyzer` image and
+  smoke-tested all five tool endpoints (`/rector`, `/phpstan`, `/phpmd`, `/phpcs`, `/phpmetrics`)
+  against the `demo-store` fixture baked into the image — all still return findings correctly.
+
+- `alpine:edge` in `php-analyzer/Dockerfile`, previously left deliberately unpinned (2026-11-23
+  entry above: "digest-pinning it would silently freeze out exactly the packages it's chosen for"),
+  is now digest-pinned after all, on the user's explicit call: pairing it with a new Dependabot
+  `docker` ecosystem entry for `/php-analyzer` means the digest still gets bumped on its own weekly
+  schedule, so the *packages inside* still track edge's latest — just via a reviewable PR instead of
+  an implicit mutation on every build. Also digest-pinned (previously just an unpinned tag, no
+  stated rationale against it): `backend/Dockerfile` (`python:3.13-slim`), `frontend/Dockerfile`
+  (`node:26-slim`), and `.clusterfuzzlite/Dockerfile` (`gcr.io/oss-fuzz-base/base-builder-python`).
+  All four digests were re-resolved fresh via `docker buildx imagetools inspect` at
+  implementation time (not copy-pasted from Scorecard's alert text, which can go stale) — they
+  happened to match Scorecard's own suggestions exactly, confirming currency. `docker` ecosystem
+  entries added to `.github/dependabot.yml` for `/backend`, `/frontend`, `/php-analyzer`, and
+  `/.clusterfuzzlite`; a `composer` entry also added for `/php-analyzer`, closing the gap that let
+  the rector/symfony-filesystem CVE above go untracked by Dependabot in the first place. All three
+  app images plus the fuzzer image were rebuilt locally to confirm the pins resolve and build
+  cleanly; `hadolint` showed no new findings (same pre-existing `DL3066` info-level note on all
+  three, unrelated to this change).
+
+- `.github/workflows/actionlint.yml`'s `bash <(curl ... | download-actionlint.bash)` replaced with
+  a direct release-binary download verified against actionlint's own published
+  `actionlint_1.7.12_checksums.txt` sha256 (reconfirmed directly against the real GitHub release
+  before writing it into the workflow) — removes the runtime trust-on-first-use the Pinned-
+  Dependencies check flagged. Verified locally: downloaded both the linux and darwin binaries,
+  confirmed the checksum matches, and ran the darwin one against this repo's own workflow files
+  with zero new findings.
+
+- `.clusterfuzzlite/build.sh`'s `pip3 install atheris` (previously had no version pin at all) now
+  pins `atheris==3.1.0` (current PyPI latest, confirmed directly). `pip3 install .` right below it
+  (installing this repo's own local `backend/app` package) is left alone — there's no external
+  version to pin, dismissed as won't-fix instead (see below).
+
+- Bulk-dismissed via the Code Scanning API, all with an explanatory `dismissed_comment`:
+  ~185 container-CVE-scan (Trivy) alerts across `magewiki-backend-ci` (79), `magewiki-frontend-ci`
+  (89), and `magewiki-php-analyzer-ci` (17) — same "CI tooling image, not runtime/app code" policy
+  as the 2026-11-07/09 rounds, now explicitly extended to cover `php-analyzer-ci` for the first
+  time (it had never been through this triage before, hence its backlog). Plus: all three
+  `npm install` Pinned-Dependencies alerts (two in `ci.yml`, one in `frontend/Dockerfile` itself —
+  lockfile already pins exact versions/hashes; Scorecard's heuristic flags the command regardless),
+  `backend/Dockerfile`'s `pip install "poetry==1.8.3"`
+  (already version-pinned; hash-pinning would require hash-pinning poetry's entire transitive
+  chain), and `.clusterfuzzlite/build.sh`'s `pip3 install .` (local package, no external hash to
+  pin). Left untouched, per existing documented stance: `Branch-Protection`, `Maintained`,
+  `Code-Review` — repo-settings/solo-maintainer-repo facts, not fixable by a commit.
