@@ -441,6 +441,7 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     parsed: list[_ParsedModule] = []
     all_plugin_classes: set[str] = set()
     all_observer_classes: set[str] = set()
+    unparsed_paths: set[str] = set()
     processed = 0
 
     for d in discovered:
@@ -456,6 +457,7 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
             # abort scanning every remaining module in the store, not just this one.
             message = f"{d.relative_path}: {exc}"
             result.warnings.append(message)
+            unparsed_paths.add(str(d.relative_path))
             processed += 1
             yield {
                 "event": "module",
@@ -587,6 +589,10 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
             "warning": outcome.warnings[0] if outcome.warnings else None,
         }
 
+    await _remove_modules_gone_from_disk(
+        session, root, {pm.module_xml.name for pm in parsed}, unparsed_paths, bool(discovered), result
+    )
+
     # Phase C: cross-module plugin-conflict detection. Needs every scanned
     # module's di_plugins *and* php_class_methods already committed (a
     # plugin's class, and therefore which method(s) it actually hooks, can
@@ -659,6 +665,41 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
 
     result.tasks_enqueued = tasks_enqueued
     yield {"event": "done", "result": result}
+
+
+async def _remove_modules_gone_from_disk(
+    session: AsyncSession,
+    root: Path,
+    found_names: set[str],
+    unparsed_paths: set[str],
+    anything_discovered: bool,
+    result: ScanResult,
+) -> None:
+    """Delete this store's modules that are no longer on disk, so a removed module
+    stops showing up in the catalog, chat and cross-module conflict checks.
+
+    Skipped entirely when discovery found nothing: an empty result is far more
+    likely an unmounted volume or a wrong path than a store with every module
+    removed. A module whose module.xml failed to parse this time is still on disk
+    and is kept.
+    """
+    if not anything_discovered:
+        return
+    gone = (
+        await session.execute(
+            select(Module.id, Module.name).where(
+                Module.repo_root == str(root),
+                Module.name.notin_(found_names),
+                Module.path.notin_(unparsed_paths),
+            )
+        )
+    ).all()
+    if not gone:
+        return
+    result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name in gone)
+    # Every child table references modules.id with ON DELETE CASCADE.
+    await session.execute(delete(Module).where(Module.id.in_([module_id for module_id, _name in gone])))
+    await session.commit()
 
 
 async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path) -> None:
