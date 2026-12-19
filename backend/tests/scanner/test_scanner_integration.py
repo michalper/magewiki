@@ -820,3 +820,60 @@ async def test_scan_repository_prefers_composer_version_over_a_stale_setup_versi
 
     module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root, Module.name == "Vendor_Module"))
     assert module.setup_version == "1.5.0"
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_removes_a_module_deleted_from_disk(demo_store_path: Path, db_session, tmp_path: Path):
+    """A module removed from disk (composer remove, rm -rf) must not stay in the
+    catalog, chat and conflict checks forever."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    extra = repo_copy / "app/code/Vendor/Extra/etc"
+    extra.mkdir(parents=True)
+    (extra / "module.xml").write_text('<?xml version="1.0"?><config><module name="Vendor_Extra"/></config>')
+    repo_root = str(repo_copy.resolve())
+
+    first = await scan_repository(repo_root, db_session)
+    assert first.modules_found == 2
+
+    shutil.rmtree(repo_copy / "app/code/Vendor/Extra")
+    second = await scan_repository(repo_root, db_session)
+
+    names = (await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all()
+    assert names == ["Vendor_Module"]
+    assert any("Vendor_Extra" in w for w in second.warnings)
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_keeps_modules_when_nothing_is_discovered(demo_store_path: Path, db_session, tmp_path: Path):
+    """An empty discovery (e.g. an unmounted volume) must not wipe the store."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    repo_root = str(repo_copy.resolve())
+    await scan_repository(repo_root, db_session)
+
+    shutil.rmtree(repo_copy / "app")
+    await scan_repository(repo_root, db_session)
+
+    names = (await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all()
+    assert names == ["Vendor_Module"]
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
+    demo_store_path: Path, db_session, tmp_path: Path
+):
+    """A module still on disk but temporarily unparseable is not a removed module."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    extra = repo_copy / "app/code/Vendor/Extra/etc"
+    extra.mkdir(parents=True)
+    (extra / "module.xml").write_text('<?xml version="1.0"?><config><module name="Vendor_Extra"/></config>')
+    repo_root = str(repo_copy.resolve())
+    await scan_repository(repo_root, db_session)
+
+    (extra / "module.xml").write_text("<config><module")
+    await scan_repository(repo_root, db_session)
+
+    names = sorted((await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all())
+    assert names == ["Vendor_Extra", "Vendor_Module"]
