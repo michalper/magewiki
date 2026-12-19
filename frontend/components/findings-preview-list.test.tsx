@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AccessTokenRequiredError } from "@/lib/access-token";
 import { FindingsPreviewList } from "./findings-preview-list";
 
 vi.mock("@/lib/api", () => ({ apiFetch: vi.fn() }));
@@ -86,6 +87,35 @@ describe("FindingsPreviewList", () => {
     await user.click(screen.getByRole("button", { name: /Explain/ }));
 
     await waitFor(() => expect(screen.getByText("Monthly LLM budget exceeded")).toBeInTheDocument());
+  });
+
+  it("lets the user try again after a failed explanation", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("Upstream timeout"));
+    fetchMock.mockResolvedValueOnce({ remediation: "Move the key to env.php." });
+    const user = userEvent.setup();
+    render(<FindingsPreviewList findings={[finding()]} limit={10} footer={null} moduleId={42} />);
+
+    await user.click(screen.getByRole("button", { name: /Explain/ }));
+    await waitFor(() => expect(screen.getByText("Upstream timeout")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /Explain/ }));
+
+    await waitFor(() => expect(screen.getByText("Move the key to env.php.")).toBeInTheDocument());
+    expect(screen.queryByText("Upstream timeout")).not.toBeInTheDocument();
+  });
+
+  it("asks for the access token on a 401 and explains once it's entered", async () => {
+    fetchMock.mockRejectedValueOnce(new AccessTokenRequiredError());
+    fetchMock.mockResolvedValueOnce({ remediation: "Move the key to env.php." });
+    const user = userEvent.setup();
+    render(<FindingsPreviewList findings={[finding()]} limit={10} footer={null} moduleId={42} />);
+
+    await user.click(screen.getByRole("button", { name: /Explain/ }));
+    await user.type(await screen.findByLabelText("Access token"), "secret-token");
+    await user.click(screen.getByRole("button", { name: "Unlock" }));
+
+    await waitFor(() => expect(screen.getByText("Move the key to env.php.")).toBeInTheDocument());
+    expect(localStorage.getItem("magewiki-access-token")).toBe("secret-token");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to a generic error message for a non-Error rejection", async () => {
