@@ -17,6 +17,6 @@ coverage:
         target: 100%
         threshold: 0%
 
-comment:
-  layout: "reach, diff, flags, files"
-  require_changes: false
+# Coverage is still enforced through the status checks above; the PR comment
+# only duplicated them and sent an email on every PR.
+comment: false
