@@ -15,6 +15,7 @@ from app.models import (
     PhpClass,
     PhpClassMethod,
 )
+from app.scanner.orchestrator import scan_repository
 from app.tasks.jobs import analyze_file, embed_chunks, synthesize_module
 from tests.conftest import fake_summarize_file, scan_demo_store
 
@@ -331,3 +332,26 @@ async def test_embed_chunks_noop_when_module_doc_missing(demo_store_path: Path, 
 
     chunks = (await db_session.scalars(select(Chunk).where(Chunk.module_id == module.id))).all()
     assert chunks == []
+
+
+@pytest.mark.asyncio
+async def test_a_no_change_rescan_keeps_method_chunks(demo_store_path: Path, db_session, monkeypatch):
+    """Every rescan deletes and reinserts the module's PhpClass rows. Method chunks
+    must survive that: embed_chunks only re-runs when files changed, so a cascade
+    from php_class_methods would leave an unchanged module with no method chunks
+    until its code changes again.
+    """
+    module = await _reach_embedding_state(demo_store_path, db_session, monkeypatch)
+    monkeypatch.setattr("app.tasks.jobs.embed_texts_batch", _fake_embed_texts_batch([]))
+    await embed_chunks(None, module.id, module.current_hash)
+
+    module_id = module.id
+
+    await scan_repository(str(demo_store_path.resolve()), db_session)
+
+    db_session.expire_all()
+    method_chunks = (
+        await db_session.scalars(select(Chunk).where(Chunk.module_id == module_id, Chunk.chunk_type == "method"))
+    ).all()
+    assert len(method_chunks) == 2
+    assert any("beforeSubmitAll" in c.text for c in method_chunks)

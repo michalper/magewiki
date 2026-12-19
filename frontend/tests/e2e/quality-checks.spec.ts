@@ -52,7 +52,9 @@ test("Vendor_QualityChecks shows every single-module check this fixture is desig
     "1 license-risk", // license_risk
     "1 magento-php", // magento_php_incompatible
     "2 phpstan", // phpstan_error
-    "4 phpmd", // phpmd_issue
+    // 3, not 4: phpmd 3 no longer misreports the read-but-never-assigned
+    // $undefinedVariable in Helper/Debug.php as an unused local variable.
+    "3 phpmd", // phpmd_issue
     "7 phpcs", // phpcs_violation
     "1 php-compat", // php_compat_issue
     "1 phpmetrics", // phpmetrics_issue

@@ -112,6 +112,14 @@ async def test_scan_repository_detects_a_single_changed_file(demo_store_path: Pa
     first = await scan_repository(repo_root, db_session)
     assert first.tasks_enqueued == 7
 
+    # As if every analyze_file job from the first scan had finished.
+    await db_session.execute(
+        update(FileHash)
+        .where(FileHash.module_id.in_(select(Module.id).where(Module.repo_root == repo_root)))
+        .values(analyzed=True)
+    )
+    await db_session.commit()
+
     observer_file = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
     observer_file.write_text(observer_file.read_text() + "\n// changed\n")
 
@@ -209,6 +217,7 @@ async def test_scan_repository_preserves_unanalyzed_status_on_a_no_op_rescan(
     )
 
     # Simulate a budget pause: one file's analyze_file job never completed.
+    await db_session.execute(update(FileHash).where(FileHash.module_id == module.id).values(analyzed=True))
     await db_session.execute(
         update(FileHash)
         .where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
@@ -221,12 +230,19 @@ async def test_scan_repository_preserves_unanalyzed_status_on_a_no_op_rescan(
     observer_file = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
     observer_file.write_text(observer_file.read_text() + "\n// unrelated change\n")
 
-    await scan_repository(repo_root, db_session)
+    second = await scan_repository(repo_root, db_session)
 
     file_hash = await db_session.scalar(
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
     assert file_hash.analyzed is False
+
+    # And it must be requeued with the changed file, not just kept unanalyzed:
+    # the module's hash changed, so the paused job for it is now stale and
+    # would never run, and the module would reach up_to_date without it.
+    await db_session.refresh(module)
+    assert second.tasks_enqueued == 2
+    assert module.pending_file_count == 2
 
 
 @pytest.mark.asyncio
@@ -608,6 +624,14 @@ async def test_scan_repository_requeues_analysis_for_an_xml_only_change_to_a_str
     first = await scan_repository(repo_root, db_session)
     assert first.tasks_enqueued == 8  # the 7 source/fixed files already covered, plus this new system.xml
 
+    # As if every analyze_file job from the first scan had finished.
+    await db_session.execute(
+        update(FileHash)
+        .where(FileHash.module_id.in_(select(Module.id).where(Module.repo_root == repo_root)))
+        .values(analyzed=True)
+    )
+    await db_session.commit()
+
     module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root, Module.name == "Vendor_Module"))
     await db_session.execute(
         update(Module).where(Module.id == module.id).values(state="up_to_date", analyzed_hash=module.current_hash)
@@ -820,3 +844,60 @@ async def test_scan_repository_prefers_composer_version_over_a_stale_setup_versi
 
     module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root, Module.name == "Vendor_Module"))
     assert module.setup_version == "1.5.0"
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_removes_a_module_deleted_from_disk(demo_store_path: Path, db_session, tmp_path: Path):
+    """A module removed from disk (composer remove, rm -rf) must not stay in the
+    catalog, chat and conflict checks forever."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    extra = repo_copy / "app/code/Vendor/Extra/etc"
+    extra.mkdir(parents=True)
+    (extra / "module.xml").write_text('<?xml version="1.0"?><config><module name="Vendor_Extra"/></config>')
+    repo_root = str(repo_copy.resolve())
+
+    first = await scan_repository(repo_root, db_session)
+    assert first.modules_found == 2
+
+    shutil.rmtree(repo_copy / "app/code/Vendor/Extra")
+    second = await scan_repository(repo_root, db_session)
+
+    names = (await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all()
+    assert names == ["Vendor_Module"]
+    assert any("Vendor_Extra" in w for w in second.warnings)
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_keeps_modules_when_nothing_is_discovered(demo_store_path: Path, db_session, tmp_path: Path):
+    """An empty discovery (e.g. an unmounted volume) must not wipe the store."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    repo_root = str(repo_copy.resolve())
+    await scan_repository(repo_root, db_session)
+
+    shutil.rmtree(repo_copy / "app")
+    await scan_repository(repo_root, db_session)
+
+    names = (await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all()
+    assert names == ["Vendor_Module"]
+
+
+@pytest.mark.asyncio
+async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
+    demo_store_path: Path, db_session, tmp_path: Path
+):
+    """A module still on disk but temporarily unparseable is not a removed module."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    extra = repo_copy / "app/code/Vendor/Extra/etc"
+    extra.mkdir(parents=True)
+    (extra / "module.xml").write_text('<?xml version="1.0"?><config><module name="Vendor_Extra"/></config>')
+    repo_root = str(repo_copy.resolve())
+    await scan_repository(repo_root, db_session)
+
+    (extra / "module.xml").write_text("<config><module")
+    await scan_repository(repo_root, db_session)
+
+    names = sorted((await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all())
+    assert names == ["Vendor_Extra", "Vendor_Module"]

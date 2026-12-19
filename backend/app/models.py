@@ -173,7 +173,7 @@ class ModuleDependency(Base):
     __tablename__ = "module_dependencies"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     depends_on_name: Mapped[str] = mapped_column(Text)
 
     module: Mapped[Module] = relationship(back_populates="dependencies")
@@ -208,7 +208,7 @@ class PhpClassMethod(Base):
     __tablename__ = "php_class_methods"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    class_id: Mapped[int] = mapped_column(ForeignKey("php_classes.id", ondelete="CASCADE"))
+    class_id: Mapped[int] = mapped_column(ForeignKey("php_classes.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(Text)
     start_line: Mapped[int | None] = mapped_column(Integer)
     end_line: Mapped[int | None] = mapped_column(Integer)
@@ -244,7 +244,7 @@ class DiPreference(Base):
     __tablename__ = "di_preferences"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     for_type: Mapped[str] = mapped_column(Text)
     preference_type: Mapped[str] = mapped_column(Text)
 
@@ -255,7 +255,7 @@ class DiPlugin(Base):
     __tablename__ = "di_plugins"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     intercepted_type: Mapped[str] = mapped_column(Text, index=True)
     plugin_name: Mapped[str] = mapped_column(Text)
     plugin_class: Mapped[str] = mapped_column(Text, index=True)
@@ -269,7 +269,7 @@ class DiVirtualType(Base):
     __tablename__ = "di_virtual_types"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(Text, index=True)
     virtual_type: Mapped[str] = mapped_column(Text)
 
@@ -280,7 +280,7 @@ class EventObserver(Base):
     __tablename__ = "event_observers"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     event_name: Mapped[str] = mapped_column(Text, index=True)
     observer_name: Mapped[str] = mapped_column(Text)
     observer_class: Mapped[str] = mapped_column(Text, index=True)
@@ -293,7 +293,7 @@ class GraphQlField(Base):
     __tablename__ = "graphql_fields"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     operation_type: Mapped[str] = mapped_column(Text)
     type_name: Mapped[str] = mapped_column(Text, index=True)
     field_name: Mapped[str] = mapped_column(Text)
@@ -306,7 +306,7 @@ class CronJob(Base):
     __tablename__ = "cron_jobs"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     job_name: Mapped[str] = mapped_column(Text, index=True)
     instance_class: Mapped[str] = mapped_column(Text)
     method: Mapped[str] = mapped_column(Text)
@@ -319,7 +319,7 @@ class WebapiRoute(Base):
     __tablename__ = "webapi_routes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     url: Mapped[str] = mapped_column(Text, index=True)
     http_method: Mapped[str] = mapped_column(Text)
     service_class: Mapped[str] = mapped_column(Text)
@@ -333,7 +333,7 @@ class ConfigField(Base):
     __tablename__ = "config_fields"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     section_id: Mapped[str] = mapped_column(Text, index=True)
     group_id: Mapped[str] = mapped_column(Text)
     field_id: Mapped[str] = mapped_column(Text)
@@ -347,7 +347,7 @@ class DbTable(Base):
     __tablename__ = "db_tables"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     table_name: Mapped[str] = mapped_column(Text, index=True)
     comment: Mapped[str | None] = mapped_column(Text)
     column_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -359,7 +359,7 @@ class AclResource(Base):
     __tablename__ = "acl_resources"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     resource_id: Mapped[str] = mapped_column(Text, index=True)
     title: Mapped[str | None] = mapped_column(Text)
     parent_id: Mapped[str | None] = mapped_column(Text)
@@ -371,7 +371,7 @@ class ModuleIndexer(Base):
     __tablename__ = "module_indexers"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     indexer_id: Mapped[str] = mapped_column(Text, index=True)
     view_id: Mapped[str | None] = mapped_column(Text)
     class_name: Mapped[str | None] = mapped_column(Text)
@@ -383,7 +383,7 @@ class ModuleMview(Base):
     __tablename__ = "module_mviews"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     view_id: Mapped[str] = mapped_column(Text, index=True)
     class_name: Mapped[str | None] = mapped_column(Text)
     group_name: Mapped[str | None] = mapped_column(Text)
@@ -395,7 +395,7 @@ class ModuleRoute(Base):
     __tablename__ = "module_routes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     # "frontend" or "adminhtml" -- Magento's own route id/frontName
     # uniqueness is scoped per area, not global, so area is part of every
     # conflict-detection key, not just stored for display.
@@ -410,7 +410,7 @@ class ModuleWidget(Base):
     __tablename__ = "module_widgets"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     # No area column, unlike ModuleRoute -- Magento merges
     # view/{base,frontend,adminhtml}/widget.xml declarations into one
     # global id namespace regardless of which view dir they came from, so
@@ -425,7 +425,7 @@ class ModuleMenuItem(Base):
     __tablename__ = "module_menu_items"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     menu_item_id: Mapped[str] = mapped_column(Text, index=True)
     title: Mapped[str | None] = mapped_column(Text)
 
@@ -436,7 +436,7 @@ class ModuleCacheType(Base):
     __tablename__ = "module_cache_types"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     cache_type_id: Mapped[str] = mapped_column(Text, index=True)
     instance: Mapped[str | None] = mapped_column(Text)
 
@@ -447,7 +447,7 @@ class ModuleEmailTemplate(Base):
     __tablename__ = "module_email_templates"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     template_id: Mapped[str] = mapped_column(Text, index=True)
     label: Mapped[str | None] = mapped_column(Text)
     file: Mapped[str | None] = mapped_column(Text)
@@ -461,7 +461,7 @@ class DbColumn(Base):
     __tablename__ = "db_columns"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     table_name: Mapped[str] = mapped_column(Text, index=True)
     column_name: Mapped[str] = mapped_column(Text)
     xsi_type: Mapped[str] = mapped_column(Text)
@@ -474,7 +474,7 @@ class QueueBinding(Base):
     __tablename__ = "queue_bindings"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     topic: Mapped[str] = mapped_column(Text, index=True)
     destination: Mapped[str | None] = mapped_column(Text)
     consumer_name: Mapped[str | None] = mapped_column(Text)
@@ -612,7 +612,7 @@ class FileAnalysis(Base):
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     relative_path: Mapped[str] = mapped_column(Text)
     content_hash: Mapped[str] = mapped_column(Text)
-    cache_id: Mapped[int] = mapped_column(ForeignKey("analysis_cache.id"))
+    cache_id: Mapped[int] = mapped_column(ForeignKey("analysis_cache.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -626,7 +626,7 @@ class ModuleDocument(Base):
     content_hash: Mapped[str] = mapped_column(Text)
     model: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str] = mapped_column(Text)
-    cache_id: Mapped[int] = mapped_column(ForeignKey("analysis_cache.id"))
+    cache_id: Mapped[int] = mapped_column(ForeignKey("analysis_cache.id"), index=True)
     doc: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -643,6 +643,7 @@ class Chunk(Base):
     __table_args__ = (
         CheckConstraint("chunk_type IN ('module','file','method')", name="ck_chunks_chunk_type"),
         Index("ix_chunks_module_id", "module_id"),
+        Index("ix_chunks_method_id", "method_id"),
         Index("ix_chunks_module_chunk_type", "module_id", "chunk_type"),
         Index("ix_chunks_relative_path", "relative_path"),
         Index(
@@ -658,7 +659,7 @@ class Chunk(Base):
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     chunk_type: Mapped[str] = mapped_column(Text)
     relative_path: Mapped[str | None] = mapped_column(Text)
-    method_id: Mapped[int | None] = mapped_column(ForeignKey("php_class_methods.id", ondelete="CASCADE"))
+    method_id: Mapped[int | None] = mapped_column(ForeignKey("php_class_methods.id", ondelete="SET NULL"))
     content_hash: Mapped[str] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text)
     # Must match EMBEDDING_DIMENSIONS / the migrations (see
