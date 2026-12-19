@@ -425,7 +425,9 @@ export function pivotSpendByDay(points: LlmSpendPoint[]): { label: string; day: 
   const byDay = new Map<string, { label: string; day: string; kinds: Record<string, number> }>();
   for (const p of points) {
     const row = byDay.get(p.day) ?? {
-      label: new Date(p.day).toLocaleDateString(),
+      // A bare "YYYY-MM-DD" parses as UTC midnight; format it in UTC too, or
+      // every timezone west of UTC shows the previous day.
+      label: new Date(p.day).toLocaleDateString(undefined, { timeZone: "UTC" }),
       day: p.day,
       kinds: {},
     };
