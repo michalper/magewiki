@@ -559,7 +559,16 @@ async def list_modules(
     )
 
     rows = await session.execute(
-        select(Module, class_count, plugin_count, observer_count, ModuleDocument.doc)
+        # Only the doc's tags are needed here, not the whole AI-written doc: at the
+        # default limit of 5000 the full jsonb was megabytes per call.
+        select(
+            Module,
+            class_count,
+            plugin_count,
+            observer_count,
+            ModuleDocument.doc["tags"],
+            ModuleDocument.doc.isnot(None),
+        )
         .outerjoin(ModuleDocument, ModuleDocument.module_id == Module.id)
         .where(*filters)
         .order_by(*order_by)
@@ -581,7 +590,8 @@ async def list_modules(
         classes = cast(int, row[1])
         plugins = cast(int, row[2])
         observers = cast(int, row[3])
-        doc = cast(dict[str, Any] | None, row[4])
+        doc_tags = cast(list[dict[str, Any]] | None, row[4])
+        has_doc = bool(row[5])
         summaries.append(
             ModuleSummary(
                 id=module.id,
@@ -597,10 +607,10 @@ async def list_modules(
                 plugin_count=plugins,
                 observer_count=observers,
                 last_scanned_at=module.last_scanned_at,
-                tags=_extract_tags(doc),
+                tags=_extract_tags({"tags": doc_tags} if doc_tags else None),
                 has_readme=module.has_readme,
                 has_tests=module.has_tests,
-                has_module_doc=doc is not None,
+                has_module_doc=has_doc,
                 phpunit_tests_run=module.phpunit_tests_run,
                 phpunit_tests_failed=module.phpunit_tests_failed,
                 phpunit_coverage_percent=module.phpunit_coverage_percent,

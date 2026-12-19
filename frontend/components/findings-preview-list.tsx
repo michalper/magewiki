@@ -1,8 +1,10 @@
 import { Info, Loader2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { AccessTokenPrompt } from "@/components/access-token-gate";
 import { FindingMessage } from "@/components/finding-message";
 import { SeverityBadge, SEVERITY_ORDER, type Severity } from "@/components/severity-badge";
+import { AccessTokenRequiredError } from "@/lib/access-token";
 import { apiFetch } from "@/lib/api";
 
 type Finding = {
@@ -36,38 +38,19 @@ type RemediationState =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "done"; text: string }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string }
+  | { status: "needs-token" };
 
-function RemediationButton({
-  moduleId,
-  finding,
-  state,
-  onStateChange,
-}: {
-  moduleId: number | string;
-  finding: Finding;
-  state: RemediationState;
-  onStateChange: (state: RemediationState) => void;
-}) {
-  if (state.status !== "idle") return null;
-
-  async function handleClick() {
-    onStateChange({ status: "loading" });
-    try {
-      const text = await fetchRemediation(moduleId, finding);
-      onStateChange({ status: "done", text });
-    } catch (err) {
-      onStateChange({ status: "error", message: err instanceof Error ? err.message : "Failed to load." });
-    }
-  }
+// Shown again after a failure, so a transient error (timeout, budget) can be
+// retried without reloading the page.
+function RemediationButton({ state, onClick }: { state: RemediationState; onClick: () => void }) {
+  if (state.status !== "idle" && state.status !== "error") return null;
 
   return (
     <button
       type="button"
       className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground/70 hover:text-foreground"
-      onClick={() => {
-        void handleClick();
-      }}
+      onClick={onClick}
     >
       <Info className="size-3" />
       Explain
@@ -75,7 +58,7 @@ function RemediationButton({
   );
 }
 
-function RemediationResult({ state }: { state: RemediationState }) {
+function RemediationResult({ state, onUnlock }: { state: RemediationState; onUnlock: () => void }) {
   if (state.status === "loading") {
     return (
       <p className="flex items-center gap-1 text-xs text-muted-foreground mt-1">
@@ -89,11 +72,28 @@ function RemediationResult({ state }: { state: RemediationState }) {
   if (state.status === "error") {
     return <p className="text-sm text-destructive mt-1">{state.message}</p>;
   }
+  if (state.status === "needs-token") {
+    return <AccessTokenPrompt onUnlock={onUnlock} />;
+  }
   return null;
 }
 
 function FindingItem({ finding, moduleId }: { finding: Finding; moduleId?: number | string }) {
   const [remediationState, setRemediationState] = useState<RemediationState>({ status: "idle" });
+
+  async function explain(id: number | string) {
+    setRemediationState({ status: "loading" });
+    try {
+      const text = await fetchRemediation(id, finding);
+      setRemediationState({ status: "done", text });
+    } catch (err) {
+      if (err instanceof AccessTokenRequiredError) {
+        setRemediationState({ status: "needs-token" });
+      } else {
+        setRemediationState({ status: "error", message: err instanceof Error ? err.message : "Failed to load." });
+      }
+    }
+  }
 
   return (
     <li className="space-y-0.5">
@@ -104,18 +104,15 @@ function FindingItem({ finding, moduleId }: { finding: Finding; moduleId?: numbe
           {finding.line ? `:${finding.line}` : ""}
         </span>
         {moduleId !== undefined && (
-          <RemediationButton
-            moduleId={moduleId}
-            finding={finding}
-            state={remediationState}
-            onStateChange={setRemediationState}
-          />
+          <RemediationButton state={remediationState} onClick={() => void explain(moduleId)} />
         )}
       </div>
       <div>
         <FindingMessage message={finding.message} />
       </div>
-      {moduleId !== undefined && <RemediationResult state={remediationState} />}
+      {moduleId !== undefined && (
+        <RemediationResult state={remediationState} onUnlock={() => void explain(moduleId)} />
+      )}
     </li>
   );
 }
