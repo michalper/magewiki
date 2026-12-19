@@ -201,3 +201,18 @@ async def test_fetch_from_packagist_returns_none_on_an_http_error(db_session, mo
     findings = await check_abandoned_outdated(db_session, {package: "^1.0"})
 
     assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_check_abandoned_outdated_caches_a_package_packagist_does_not_know(db_session, monkeypatch):
+    """magento/framework, every magento/module-* and private vendor packages 404 on
+    Packagist. Without caching that answer, each one is fetched again for every
+    module on every scan."""
+    package = f"magento/module-{uuid.uuid4().hex[:8]}"
+    client = _FakeAsyncClient({})
+    monkeypatch.setattr("app.scanner.abandoned_dependencies.httpx.AsyncClient", lambda *a, **k: client)
+
+    assert await check_abandoned_outdated(db_session, {package: "^1.0"}) == []
+    assert await check_abandoned_outdated(db_session, {package: "^1.0"}) == []
+
+    assert client.calls == [package]
