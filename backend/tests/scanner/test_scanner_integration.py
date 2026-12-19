@@ -112,6 +112,14 @@ async def test_scan_repository_detects_a_single_changed_file(demo_store_path: Pa
     first = await scan_repository(repo_root, db_session)
     assert first.tasks_enqueued == 7
 
+    # As if every analyze_file job from the first scan had finished.
+    await db_session.execute(
+        update(FileHash)
+        .where(FileHash.module_id.in_(select(Module.id).where(Module.repo_root == repo_root)))
+        .values(analyzed=True)
+    )
+    await db_session.commit()
+
     observer_file = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
     observer_file.write_text(observer_file.read_text() + "\n// changed\n")
 
@@ -209,6 +217,7 @@ async def test_scan_repository_preserves_unanalyzed_status_on_a_no_op_rescan(
     )
 
     # Simulate a budget pause: one file's analyze_file job never completed.
+    await db_session.execute(update(FileHash).where(FileHash.module_id == module.id).values(analyzed=True))
     await db_session.execute(
         update(FileHash)
         .where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
@@ -221,12 +230,19 @@ async def test_scan_repository_preserves_unanalyzed_status_on_a_no_op_rescan(
     observer_file = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
     observer_file.write_text(observer_file.read_text() + "\n// unrelated change\n")
 
-    await scan_repository(repo_root, db_session)
+    second = await scan_repository(repo_root, db_session)
 
     file_hash = await db_session.scalar(
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
     assert file_hash.analyzed is False
+
+    # And it must be requeued with the changed file, not just kept unanalyzed:
+    # the module's hash changed, so the paused job for it is now stale and
+    # would never run, and the module would reach up_to_date without it.
+    await db_session.refresh(module)
+    assert second.tasks_enqueued == 2
+    assert module.pending_file_count == 2
 
 
 @pytest.mark.asyncio
@@ -607,6 +623,14 @@ async def test_scan_repository_requeues_analysis_for_an_xml_only_change_to_a_str
 
     first = await scan_repository(repo_root, db_session)
     assert first.tasks_enqueued == 8  # the 7 source/fixed files already covered, plus this new system.xml
+
+    # As if every analyze_file job from the first scan had finished.
+    await db_session.execute(
+        update(FileHash)
+        .where(FileHash.module_id.in_(select(Module.id).where(Module.repo_root == repo_root)))
+        .values(analyzed=True)
+    )
+    await db_session.commit()
 
     module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root, Module.name == "Vendor_Module"))
     await db_session.execute(

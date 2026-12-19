@@ -1151,9 +1151,17 @@ async def _persist_module(
     module.scan_warnings = list(outcome.warnings)
     module.current_hash = new_current_hash
 
+    added_or_changed = set(diff.added) | set(diff.changed)
+    # Files whose content didn't change but were never analyzed (a budget pause,
+    # a failure, or a scan mid-analysis) must be queued again together with the
+    # changed ones: the module's hash changes below, so their earlier jobs are
+    # now stale and exit without running, and synthesis would otherwise mark the
+    # module up_to_date without them.
+    to_analyze = diff.added + diff.changed
     if not diff.is_empty():
+        to_analyze += [p for p in new_hashes if p not in added_or_changed and not old_analyzed.get(p, False)]
         module.state = "pending"
-        module.pending_file_count = len(diff.added) + len(diff.changed)
+        module.pending_file_count = len(to_analyze)
     outcome.state = module.state
 
     await session.flush()  # assign module.id for new rows
@@ -1161,7 +1169,6 @@ async def _persist_module(
     outcome.module_current_hash = new_current_hash
     outcome.pending_file_count = module.pending_file_count or 0
 
-    added_or_changed = set(diff.added) | set(diff.changed)
     for relative_path, content_hash in new_hashes.items():
         # An added/changed file always starts unanalyzed. An unchanged file
         # carries forward whatever its *actual* previous analyzed status was
@@ -1187,7 +1194,7 @@ async def _persist_module(
             content_hash=new_hashes[relative_path],
             module_current_hash=new_current_hash,
         )
-        for relative_path in diff.added + diff.changed
+        for relative_path in to_analyze
     )
 
     for dep_name in pm.module_xml.sequence:

@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models import FileHash, Module
 from app.scanner.orchestrator import scan_repository
@@ -50,6 +50,14 @@ async def test_scan_enqueues_synthesize_directly_for_a_removal_only_diff(
 
     first = await scan_repository(repo_root, db_session)
     assert first.tasks_enqueued == 7
+
+    # As if every analyze_file job from the first scan had finished.
+    await db_session.execute(
+        update(FileHash)
+        .where(FileHash.module_id.in_(select(Module.id).where(Module.repo_root == repo_root)))
+        .values(analyzed=True)
+    )
+    await db_session.commit()
 
     observer_file = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
     observer_file.unlink()
