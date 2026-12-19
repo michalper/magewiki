@@ -44,7 +44,7 @@ async def _run_scan(path: str) -> int:
     return 1 if any(m.status == "error" for m in result.modules) else 0
 
 
-async def _resume_modules(modules: Sequence[Module], session: AsyncSession) -> None:
+async def resume_modules(modules: Sequence[Module], session: AsyncSession) -> None:
     """Shared by resume-budget and resume-failed: re-enqueue each module from
     wherever it actually stopped — unanalyzed files first (ground truth via
     FileHash.analyzed, not the pending_file_count counter, which only reflects
@@ -121,7 +121,7 @@ async def _run_resume(repo_root: str | None, state_filter: ColumnElement[bool], 
             print(empty_message)
             return 0
 
-        await _resume_modules(modules, session)
+        await resume_modules(modules, session)
 
     return 0
 
@@ -136,9 +136,9 @@ async def _run_resume_failed(repo_root: str | None) -> int:
 
 async def _run_resume_stuck(repo_root: str | None) -> int:
     """Modules sitting in 'analyzing'/'embedding' are mid-pipeline by design while
-    their jobs are queued — but the pending_file_count-desync bug _resume_modules
+    their jobs are queued — but the pending_file_count-desync bug resume_modules
     now guards against could already have stranded some with no job left in the
-    queue at all before that fix existed. _resume_modules is idempotent either way
+    queue at all before that fix existed. resume_modules is idempotent either way
     (re-enqueuing a job ARQ already has queued is a harmless no-op via its job_id),
     so this is safe to run speculatively even on modules that are actually fine.
     """

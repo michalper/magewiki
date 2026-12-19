@@ -115,3 +115,61 @@ async def test_nightly_scan_all_runs_repos_concurrently_up_to_the_cap(db_session
 
     await db_session.execute(delete(Module).where(Module.repo_root.in_(repos)))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_nightly_scan_all_retries_failed_modules_a_bounded_number_of_times(db_session, monkeypatch):
+    """One LLM timeout used to leave a module failed until someone ran
+    resume-failed by hand. The nightly run now retries it, but stops after a few
+    failures in a row so a permanent problem (a bad API key) doesn't bill every
+    night forever."""
+    suffix = uuid.uuid4().hex[:8]
+    repo = f"/tmp/nightly-test-retry-{suffix}"
+    retryable = await _make_module(db_session, repo, f"Retryable_{suffix}")
+    exhausted = await _make_module(db_session, repo, f"Exhausted_{suffix}")
+    healthy = await _make_module(db_session, repo, f"Healthy_{suffix}")
+    retryable.state, retryable.retry_count = "failed", 1
+    exhausted.state, exhausted.retry_count = "failed", jobs_module._MAX_NIGHTLY_RETRIES
+    await db_session.commit()
+
+    async def fake_scan_repository_job(ctx, repo_root):
+        pass
+
+    resumed: list[int] = []
+
+    async def fake_resume_modules(modules, session):
+        resumed.extend(m.id for m in modules)
+
+    monkeypatch.setattr(jobs_module, "scan_repository_job", fake_scan_repository_job)
+    monkeypatch.setattr(jobs_module, "resume_modules", fake_resume_modules)
+
+    await nightly_scan_all({})
+
+    mine = {retryable.id, exhausted.id, healthy.id}
+    assert [m for m in resumed if m in mine] == [retryable.id]
+
+    await db_session.execute(delete(Module).where(Module.repo_root == repo))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_nightly_scan_all_survives_a_failure_while_retrying_failed_modules(db_session, monkeypatch):
+    suffix = uuid.uuid4().hex[:8]
+    repo = f"/tmp/nightly-test-retry-error-{suffix}"
+    module = await _make_module(db_session, repo, f"Failing_{suffix}")
+    module.state = "failed"
+    await db_session.commit()
+
+    async def fake_scan_repository_job(ctx, repo_root):
+        pass
+
+    async def broken_resume_modules(modules, session):
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(jobs_module, "scan_repository_job", fake_scan_repository_job)
+    monkeypatch.setattr(jobs_module, "resume_modules", broken_resume_modules)
+
+    await nightly_scan_all({})  # must not raise
+
+    await db_session.execute(delete(Module).where(Module.repo_root == repo))
+    await db_session.commit()
