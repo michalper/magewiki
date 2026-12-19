@@ -4763,6 +4763,16 @@ every hashed file also gets its own LLM analysis (846 extra calls on core alone)
 don't feed the synthesis prompt, so nothing AI-written goes stale; the rows are rewritten every scan.
 Themes (`app/design`) are out of scope — they aren't modules.
 
+**Phase 33: extension_attributes.xml facts and one type-conflict check (2026-12-19):** measured on
+the same public Magento core checkout first: 30 files, 68 attributes on 33 interfaces. The same
+(interface, code) appears in two modules once — Catalog and ProductVideo both declare `video_content`
+on the media-gallery entry interface, with the identical type — so same-type duplicates are harmless
+and not flagged. Different types for the same (interface, code): 0 on core. Magento merges these files
+by code, so a later module silently replaces an earlier module's type; that is the one rule shipped
+(`extension_attribute_type_conflict`, warning). `find_by_fact`'s `extension_attribute` kind matches the
+code *or* the interface, so "everything added to orders" works with just "OrderInterface" (8 on core).
+Same not-hashed/not-in-prompt decision as Phase 32's layout files.
+
 **Ordo fixture incident: empty local snapshot + stale `vendor/` + stale test pins (2026-11-28):**
 `backend/tests/test_real_ordo_fixture.py` had been failing locally — `MAGEWIKI_ORDO_FIXTURE_PATH`
 (`/Users/michalper/Projects/magento-ordo-test/vendor-src-sync`) turned out to be completely empty

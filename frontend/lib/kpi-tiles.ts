@@ -96,10 +96,11 @@ export const KPI_TILES: {
       "email_template_id_conflict",
       "layout_removed_element_used",
       "layout_move_conflict",
+      "extension_attribute_type_conflict",
     ],
     accent: "warning",
     description:
-      "Two modules silently fighting over the same plugin hook, Composer package version, REST route, database column, di.xml preference or virtualType, cron job code, GraphQL field, ACL resource id, indexer id, mview id, routes.xml route id/frontName, widget id, admin menu item id, cache type id, or email template id, one module removing a layout block another still changes, or two modules moving the same block to different places — a circular module.xml sequence that breaks setup:upgrade outright — or an admin controller declared with no ACL resource at all, reachable by any logged-in admin. Each shows up on every module involved.",
+      "Two modules silently fighting over the same plugin hook, Composer package version, REST route, database column, di.xml preference or virtualType, cron job code, GraphQL field, ACL resource id, indexer id, mview id, routes.xml route id/frontName, widget id, admin menu item id, cache type id, or email template id, one module removing a layout block another still changes, two modules moving the same block to different places, or two modules adding the same extension attribute with different types — a circular module.xml sequence that breaks setup:upgrade outright — or an admin controller declared with no ACL resource at all, reachable by any logged-in admin. Each shows up on every module involved.",
   },
   {
     label: "License risks",

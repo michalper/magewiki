@@ -32,6 +32,8 @@ How to pick tools:
   find_by_fact with the matching kind (db_table, webapi_route, config_path, cron_job).
 - "Which modules change page/layout handle X?", "who removes/moves/adds block Y?" -> find_by_fact with
   kind layout_handle or layout_element.
+- "Which module adds field X to orders/products?", "what does module Y add to OrderInterface?" -> find_by_fact
+  with kind extension_attribute.
 - "What does X depend on / what depends on X?" (a quick, direct, one-hop answer) -> get_dependencies.
 - "What breaks if I remove/disable X?", "what's the blast radius of removing X?", "what transitively
   depends on X?" -> get_removal_impact, not get_dependencies — it walks module.xml/di.xml preference/

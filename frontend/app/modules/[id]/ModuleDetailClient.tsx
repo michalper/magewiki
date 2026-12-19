@@ -321,6 +321,39 @@ function LayoutSectionCard({
   );
 }
 
+function ExtensionAttributesSectionCard({
+  attributes,
+}: {
+  attributes: ModuleDetail["extension_attributes"];
+}) {
+  // Grouped by the data interface each field is added to -- the API already
+  // returns them sorted by interface, then code.
+  const byInterface = new Map<string, typeof attributes>();
+  for (const a of attributes) {
+    const group = byInterface.get(a.for_interface) ?? [];
+    byInterface.set(a.for_interface, group);
+    group.push(a);
+  }
+  return (
+    <CollapsibleCard title="Extension attributes" collapsible={attributes.length > 12}>
+      <div className="space-y-3">
+        {Array.from(byInterface.entries()).map(([forInterface, group]) => (
+          <div key={forInterface}>
+            <div className="font-mono text-xs text-muted-foreground mb-1">{forInterface}</div>
+            <ul className="space-y-0.5 pl-3 border-l border-border/50">
+              {group.map((a) => (
+                <li key={a.code} className="font-mono text-xs">
+                  {a.code}: <span className="text-muted-foreground">{a.attr_type}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </CollapsibleCard>
+  );
+}
+
 // No Tailwind typography plugin in this project — style the rendered README
 // Markdown directly instead of pulling in another dependency for it.
 function readmeMarkdownComponents(idByName: Map<string, number>): Components {
@@ -712,6 +745,10 @@ export default function ModuleDetailClient({ id }: { id: string }) {
               handles={moduleQuery.data.layout_handles}
               changes={moduleQuery.data.layout_changes}
             />
+          )}
+
+          {moduleQuery.data.extension_attributes.length > 0 && (
+            <ExtensionAttributesSectionCard attributes={moduleQuery.data.extension_attributes} />
           )}
 
           {moduleQuery.data.quality_findings.length > 0 && (

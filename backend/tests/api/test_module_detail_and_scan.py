@@ -12,6 +12,7 @@ from app.models import (
     Module,
     ModuleCacheType,
     ModuleDocument,
+    ModuleExtensionAttribute,
     ModuleIndexer,
     ModuleLayoutOp,
     ModuleMenuItem,
@@ -217,6 +218,31 @@ async def test_get_module_includes_layout_handle_counts_and_layout_changes(db_se
         ("frontend", "catalog_product_view", "move", "product.info.sku", "product.info.main", 9),
     ]
     assert detail["layout_changes"][0]["file_path"] == "view/adminhtml/layout/default.xml"
+
+
+@pytest.mark.asyncio
+async def test_get_module_includes_extension_attributes_sorted_by_interface_and_code(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, suffix)
+    db_session.add_all(
+        [
+            ModuleExtensionAttribute(module_id=module.id, for_interface="B\\OrderInterface", code="note", attr_type="int", line=6),
+            ModuleExtensionAttribute(module_id=module.id, for_interface="B\\OrderInterface", code="date", attr_type="string", line=5),
+            ModuleExtensionAttribute(module_id=module.id, for_interface="A\\ProductInterface", code="badge", attr_type="string[]", line=None),
+        ]
+    )
+    await db_session.commit()
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(f"/modules/{module.id}")
+
+    assert response.status_code == 200
+    assert response.json()["extension_attributes"] == [
+        {"for_interface": "A\\ProductInterface", "code": "badge", "attr_type": "string[]", "line": None},
+        {"for_interface": "B\\OrderInterface", "code": "date", "attr_type": "string", "line": 5},
+        {"for_interface": "B\\OrderInterface", "code": "note", "attr_type": "int", "line": 6},
+    ]
 
 
 @pytest.mark.asyncio

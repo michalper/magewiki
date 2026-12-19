@@ -28,6 +28,7 @@ from app.models import (
     Module,
     ModuleDependency,
     ModuleDocument,
+    ModuleExtensionAttribute,
     ModuleHistorySnapshot,
     ModuleLayoutOp,
     ModuleQualityFinding,
@@ -275,6 +276,13 @@ class LayoutChangeSummary(BaseModel):
     line: int | None
 
 
+class ExtensionAttributeSummary(BaseModel):
+    for_interface: str
+    code: str
+    attr_type: str
+    line: int | None
+
+
 class ModuleMenuItemSummary(BaseModel):
     menu_item_id: str
     title: str | None
@@ -340,6 +348,7 @@ class ModuleDetail(ModuleSummary):
     cache_types: list[ModuleCacheTypeSummary] = []
     layout_handles: list[LayoutHandleSummary] = []
     layout_changes: list[LayoutChangeSummary] = []
+    extension_attributes: list[ExtensionAttributeSummary] = []
     quality_findings: list[QualityFindingResponse] = []
 
 
@@ -1147,6 +1156,13 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
             .order_by(ModuleLayoutOp.area, ModuleLayoutOp.handle, ModuleLayoutOp.file_path, ModuleLayoutOp.line)
         )
     ).all()
+    extension_attributes = (
+        await session.scalars(
+            select(ModuleExtensionAttribute)
+            .where(ModuleExtensionAttribute.module_id == module_id)
+            .order_by(ModuleExtensionAttribute.for_interface, ModuleExtensionAttribute.code)
+        )
+    ).all()
 
     class_summaries = [
         PhpClassSummary(
@@ -1215,6 +1231,9 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
             for area, handle, d, r, rm, mv in layout_handle_rows
         ],
         layout_changes=[LayoutChangeSummary.model_validate(lc, from_attributes=True) for lc in layout_changes],
+        extension_attributes=[
+            ExtensionAttributeSummary.model_validate(ea, from_attributes=True) for ea in extension_attributes
+        ],
         quality_findings=[
             QualityFindingResponse(
                 check_type=f.check_type, severity=f.severity, file_path=f.file_path, line=f.line, message=f.message

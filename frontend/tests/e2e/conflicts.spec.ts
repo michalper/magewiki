@@ -54,6 +54,7 @@ test("Vendor_ConflictA shows every fleet-wide conflict badge plus its own single
     "1 email-template-conflict",
     "1 layout-removal-conflict",
     "1 layout-move-conflict",
+    "1 extension-attr-conflict",
     "1 missing-acl",
     "1 CVE",
     "1 abandoned",
@@ -94,6 +95,7 @@ test("Vendor_ConflictB shows every fleet-wide conflict badge but none of Conflic
     "1 email-template-conflict",
     "1 layout-removal-conflict",
     "1 layout-move-conflict",
+    "1 extension-attr-conflict",
   ]) {
     await expect(table.getByText(label, { exact: true })).toBeVisible();
   }
@@ -138,4 +140,21 @@ test("Vendor_ConflictA's module page shows its layout removal and move", async (
   await expect(layoutCard.getByText("Pages (1)")).toBeVisible();
   // The findings themselves are asserted as badges in the tests above; this
   // fixture module has 26 findings, and the page previews only the 10 most severe.
+});
+
+test("Vendor_ConflictA's module page lists the extension attribute it adds", async ({ page }) => {
+  test.skip(!(await hasSecondScanRoot()), "MAGEWIKI_SCAN_ROOT_2 not configured for this run");
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Vendor_ConflictA");
+  await expect(page.getByText(/^1 of \d+ modules$/)).toBeVisible();
+  await page.locator("table").getByRole("link", { name: "Vendor_ConflictA" }).click();
+  await expect(page).toHaveURL(/\/modules\/\d+$/);
+
+  const card = page.locator(".rounded-2xl.bg-card", {
+    has: page.getByRole("heading", { name: "Extension attributes", exact: true }),
+  });
+  await expect(card.getByText("Magento\\Sales\\Api\\Data\\OrderInterface")).toBeVisible();
+  await expect(card.getByText("delivery_date:")).toBeVisible();
+  await expect(card.getByText("string", { exact: true })).toBeVisible();
 });

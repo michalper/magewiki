@@ -146,6 +146,9 @@ class Module(Base):
     layout_ops: Mapped[list["ModuleLayoutOp"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"
     )
+    extension_attributes: Mapped[list["ModuleExtensionAttribute"]] = relationship(
+        back_populates="module", cascade="all, delete-orphan"
+    )
     cache_types: Mapped[list["ModuleCacheType"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"
     )
@@ -445,6 +448,21 @@ class ModuleLayoutOp(Base):
     module: Mapped[Module] = relationship(back_populates="layout_ops")
 
 
+class ModuleExtensionAttribute(Base):
+    """One field a module adds to a data interface in etc/extension_attributes.xml."""
+
+    __tablename__ = "module_extension_attributes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
+    for_interface: Mapped[str] = mapped_column(Text, index=True)
+    code: Mapped[str] = mapped_column(Text, index=True)
+    attr_type: Mapped[str] = mapped_column(Text)
+    line: Mapped[int | None] = mapped_column(Integer)
+
+    module: Mapped[Module] = relationship(back_populates="extension_attributes")
+
+
 class ModuleMenuItem(Base):
     __tablename__ = "module_menu_items"
 
@@ -546,7 +564,8 @@ class ModuleQualityFinding(Base):
             "'graphql_field_conflict','acl_resource_conflict','missing_acl',"
             "'indexer_id_conflict','view_id_conflict','route_id_conflict','frontname_conflict',"
             "'virtual_type_conflict','widget_id_conflict','menu_item_id_conflict','cache_type_conflict',"
-            "'email_template_id_conflict','layout_removed_element_used','layout_move_conflict')",
+            "'email_template_id_conflict','layout_removed_element_used','layout_move_conflict',"
+            "'extension_attribute_type_conflict')",
             name="ck_module_quality_findings_check_type",
         ),
         CheckConstraint(
