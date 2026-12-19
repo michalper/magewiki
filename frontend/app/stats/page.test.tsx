@@ -94,6 +94,18 @@ describe("groupFleetTrendByCategory", () => {
 });
 
 describe("pivotSpendByDay", () => {
+  it("labels a day as that same calendar day west of UTC", () => {
+    // "2026-12-01" alone parses as UTC midnight, which is still Nov 30 in New York.
+    const originalTz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      const [row] = pivotSpendByDay([{ day: "2026-12-01", kind: "chat", cost_usd: "1.00" }]);
+      expect(row.label).toBe(new Date(2026, 11, 1).toLocaleDateString());
+    } finally {
+      process.env.TZ = originalTz;
+    }
+  });
+
   it("sums multiple rows for the same day and kind", () => {
     const rows = pivotSpendByDay([
       { day: "2026-11-01", kind: "chat", cost_usd: "1.00" },
