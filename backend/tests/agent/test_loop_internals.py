@@ -85,6 +85,13 @@ def test_collect_sources_find_by_event():
     assert sources == {(4, None): Source(module_id=4, module_name="Vendor_D", relative_path=None)}
 
 
+def test_collect_sources_find_by_fact():
+    sources: dict[tuple, Source] = {}
+    result = {"kind": "db_table", "results": [{"module_id": 5, "module_name": "Vendor_E"}], "truncated": False}
+    _collect_sources("find_by_fact", {"kind": "db_table", "query": "x"}, result, sources)
+    assert sources == {(5, None): Source(module_id=5, module_name="Vendor_E", relative_path=None)}
+
+
 def test_collect_sources_find_by_class_covers_every_result_key():
     sources: dict[tuple, Source] = {}
     result = {

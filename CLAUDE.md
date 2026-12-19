@@ -87,7 +87,7 @@ Agentic RAG over hybrid search in Postgres: an agent with tools (tool calling vi
 
 **Multi-level index**: module README (top level) → per-file summaries → code fragments (methods, XML blocks) for citation only. Chunking follows code structure, not character count. Source code for citations lives in the database; `read_file` reads from the database, not disk.
 
-**Agent tools**: `search_modules`, `get_module`, `get_dependencies`, `get_module_findings`, `find_similar_modules`, `get_module_history`, `get_module_dependency_graph`, `get_removal_impact`, `find_duplicate_module_pairs`, `recommend_module_cleanup`, `find_module_version_drift`, `find_by_event`, `find_by_class`, `read_file(path, lines)`, `list_modules`.
+**Agent tools**: `search_modules`, `get_module`, `get_dependencies`, `get_module_findings`, `find_similar_modules`, `get_module_history`, `get_module_dependency_graph`, `get_removal_impact`, `find_duplicate_module_pairs`, `recommend_module_cleanup`, `find_module_version_drift`, `find_by_event`, `find_by_class`, `find_by_fact`, `read_file(path, lines)`, `list_modules`.
 
 **Question routing**:
 
@@ -96,6 +96,7 @@ Agentic RAG over hybrid search in Postgres: an agent with tools (tool calling vi
 | "Do we have a Klaviyo integration?", "how does the module send data?" | Hybrid search + module card + `read_file` |
 | "Show all payment modules", "how many…" | `list_modules` (SQL over tags/integrations/status) with total count and pagination |
 | "Who listens to this event?", "who overrides this class?" | `find_by_event`, `find_by_class` (SQL) |
+| "Which module owns table X / exposes REST route Y / declares config path Z / runs cron job W?" | `find_by_fact` (SQL over `db_tables`/`webapi_routes`/`config_fields`/`cron_jobs`, one tool with a `kind` argument instead of four) |
 | "Do we have two modules doing the same integration?" | `find_similar_modules` (embedding cosine similarity) |
 | "What changed in this module recently?", "is this module getting better or worse?" | `get_module_history` (SQL over `module_history_snapshots`) |
 | "Why does this module have finding X?", "what quality issues does this module have?" | `get_module_findings` (SQL over `module_quality_findings`, with real file/line citations) |

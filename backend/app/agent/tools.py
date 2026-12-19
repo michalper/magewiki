@@ -9,6 +9,9 @@ from app.api.routes.modules import get_module_dependency_graph as _get_module_de
 from app.config import settings
 from app.models import (
     Chunk,
+    ConfigField,
+    CronJob,
+    DbTable,
     DiPlugin,
     DiPreference,
     EventObserver,
@@ -18,6 +21,7 @@ from app.models import (
     ModuleHistorySnapshot,
     ModuleQualityFinding,
     PhpClass,
+    WebapiRoute,
 )
 from app.search.cleanup_candidates import (
     find_orphaned_disabled_modules as _find_orphaned_disabled_modules,
@@ -369,6 +373,112 @@ async def find_by_event(session: AsyncSession, event_name: str) -> dict[str, Any
     }
 
 
+_FACT_KINDS = ("db_table", "webapi_route", "config_path", "cron_job")
+
+
+async def find_by_fact(session: AsyncSession, kind: str, query: str) -> dict[str, Any]:
+    """Reverse lookup over parsed structural facts: which module owns a database
+    table, exposes a REST route, declares an admin config path, or registers a
+    cron job. get_module already shows these per module; this answers the
+    question the other way round, when the module isn't known yet. Same
+    substring match, cap and truncated flag as find_by_event.
+    """
+    like = f"%{_escape_like(query)}%"
+    results: list[dict[str, Any]]
+    if kind == "db_table":
+        table_rows = (
+            await session.execute(
+                select(DbTable, Module.name)
+                .join(Module, Module.id == DbTable.module_id)
+                .where(DbTable.table_name.ilike(like))
+                .order_by(DbTable.table_name, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        table_rows, truncated = _split_truncated(table_rows)
+        results = [
+            {
+                "module_id": t.module_id,
+                "module_name": name,
+                "table_name": t.table_name,
+                "comment": t.comment,
+                "column_count": t.column_count,
+            }
+            for t, name in table_rows
+        ]
+    elif kind == "webapi_route":
+        route_rows = (
+            await session.execute(
+                select(WebapiRoute, Module.name)
+                .join(Module, Module.id == WebapiRoute.module_id)
+                .where(WebapiRoute.url.ilike(like))
+                .order_by(WebapiRoute.url, WebapiRoute.http_method, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        route_rows, truncated = _split_truncated(route_rows)
+        results = [
+            {
+                "module_id": r.module_id,
+                "module_name": name,
+                "http_method": r.http_method,
+                "url": r.url,
+                "service_class": r.service_class,
+                "service_method": r.service_method,
+                "acl_resource": r.acl_resource,
+            }
+            for r, name in route_rows
+        ]
+    elif kind == "config_path":
+        path = ConfigField.section_id + "/" + ConfigField.group_id + "/" + ConfigField.field_id
+        field_rows = (
+            await session.execute(
+                select(ConfigField, Module.name)
+                .join(Module, Module.id == ConfigField.module_id)
+                .where(path.ilike(like))
+                .order_by(path, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        field_rows, truncated = _split_truncated(field_rows)
+        results = [
+            {
+                "module_id": f.module_id,
+                "module_name": name,
+                "config_path": f"{f.section_id}/{f.group_id}/{f.field_id}",
+                "label": f.label,
+                "field_type": f.field_type,
+            }
+            for f, name in field_rows
+        ]
+    elif kind == "cron_job":
+        cron_rows = (
+            await session.execute(
+                select(CronJob, Module.name)
+                .join(Module, Module.id == CronJob.module_id)
+                .where(CronJob.job_name.ilike(like) | CronJob.instance_class.ilike(like))
+                .order_by(CronJob.job_name, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        cron_rows, truncated = _split_truncated(cron_rows)
+        results = [
+            {
+                "module_id": c.module_id,
+                "module_name": name,
+                "job_name": c.job_name,
+                "schedule": c.schedule,
+                "instance_class": c.instance_class,
+                "method": c.method,
+            }
+            for c, name in cron_rows
+        ]
+    else:
+        return {"error": f"unknown kind {kind!r}; use one of {', '.join(_FACT_KINDS)}"}
+
+    return {"kind": kind, "results": results, "truncated": truncated}
+
+
 async def find_by_class(session: AsyncSession, identifier: str) -> dict[str, Any]:
     like = f"%{_escape_like(identifier)}%"
 
@@ -581,6 +691,7 @@ TOOL_FUNCTIONS: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
     "find_module_version_drift": find_module_version_drift,
     "find_by_event": find_by_event,
     "find_by_class": find_by_class,
+    "find_by_fact": find_by_fact,
     "read_file": read_file,
     "list_modules": list_modules,
 }
@@ -813,6 +924,28 @@ TOOL_SCHEMAS = [
                 "type": "object",
                 "properties": {"event_name": {"type": "string"}},
                 "required": ["event_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_by_fact",
+            "description": (
+                "Find which module owns a parsed structural fact, when the module isn't known yet: "
+                "kind=db_table (match on table name, e.g. 'sales_order'), webapi_route (match on REST URL, "
+                "e.g. '/V1/carts'), config_path (match on admin config path section/group/field, e.g. "
+                "'payment/klarna'), cron_job (match on cron job name or its class). Substring match, case-"
+                f"insensitive. Matches are capped at {_IDENTIFIER_MATCH_LIMIT}; if `truncated` is true the list "
+                "is incomplete and you must say so rather than presenting it as exhaustive."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": list(_FACT_KINDS)},
+                    "query": {"type": "string"},
+                },
+                "required": ["kind", "query"],
             },
         },
     },

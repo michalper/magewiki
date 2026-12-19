@@ -11,6 +11,7 @@ from app.agent.tools import (
     _IDENTIFIER_MATCH_LIMIT,
     find_by_class,
     find_by_event,
+    find_by_fact,
     find_duplicate_module_pairs,
     find_module_version_drift,
     find_similar_modules,
@@ -29,6 +30,9 @@ from app.analyzer.prompts import MODULE_SYNTHESIS_PROMPT_VERSION
 from app.models import (
     AnalysisCache,
     Chunk,
+    ConfigField,
+    CronJob,
+    DbTable,
     EventObserver,
     Module,
     ModuleDependency,
@@ -36,6 +40,7 @@ from app.models import (
     ModuleHistorySnapshot,
     ModuleQualityFinding,
     PhpClass,
+    WebapiRoute,
 )
 from tests.conftest import scan_demo_store
 
@@ -1232,3 +1237,141 @@ async def test_get_module_findings_tool_empty_list_with_no_findings(db_session):
 
     await db_session.execute(delete(Module).where(Module.id == module.id))
     await db_session.commit()
+
+
+async def _module_with_facts(session, suffix: str) -> Module:
+    module = await _make_bare_module(session, suffix)
+    session.add_all(
+        [
+            DbTable(module_id=module.id, table_name=f"fact_{suffix}_orders", comment="Orders", column_count=4),
+            WebapiRoute(
+                module_id=module.id,
+                url=f"/V1/fact-{suffix}/orders",
+                http_method="POST",
+                service_class="Vendor\\Fact\\Api\\OrderInterface",
+                service_method="save",
+                acl_resource="Vendor_Fact::orders",
+            ),
+            ConfigField(
+                module_id=module.id,
+                section_id=f"fact_{suffix}",
+                group_id="general",
+                field_id="api_key",
+                label="API key",
+                field_type="obscure",
+            ),
+            CronJob(
+                module_id=module.id,
+                job_name=f"fact_{suffix}_sync",
+                instance_class=f"Vendor\\Fact{suffix}\\Cron\\Sync",
+                method="execute",
+                schedule="*/5 * * * *",
+            ),
+        ]
+    )
+    await session.flush()
+    return module
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_finds_the_owning_module_for_each_kind(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _module_with_facts(db_session, suffix)
+
+    table = await find_by_fact(db_session, kind="db_table", query=f"FACT_{suffix}_ORD")
+    assert table == {
+        "kind": "db_table",
+        "results": [
+            {
+                "module_id": module.id,
+                "module_name": module.name,
+                "table_name": f"fact_{suffix}_orders",
+                "comment": "Orders",
+                "column_count": 4,
+            }
+        ],
+        "truncated": False,
+    }
+
+    route = await find_by_fact(db_session, kind="webapi_route", query=f"/V1/fact-{suffix}")
+    assert route["results"] == [
+        {
+            "module_id": module.id,
+            "module_name": module.name,
+            "http_method": "POST",
+            "url": f"/V1/fact-{suffix}/orders",
+            "service_class": "Vendor\\Fact\\Api\\OrderInterface",
+            "service_method": "save",
+            "acl_resource": "Vendor_Fact::orders",
+        }
+    ]
+
+    # Matched against the full section/group/field path, not one segment alone.
+    config = await find_by_fact(db_session, kind="config_path", query=f"fact_{suffix}/general/api")
+    assert config["results"] == [
+        {
+            "module_id": module.id,
+            "module_name": module.name,
+            "config_path": f"fact_{suffix}/general/api_key",
+            "label": "API key",
+            "field_type": "obscure",
+        }
+    ]
+
+    cron_by_name = await find_by_fact(db_session, kind="cron_job", query=f"fact_{suffix}_sync")
+    cron_by_class = await find_by_fact(db_session, kind="cron_job", query=f"Fact{suffix}\\Cron")
+    expected_cron = [
+        {
+            "module_id": module.id,
+            "module_name": module.name,
+            "job_name": f"fact_{suffix}_sync",
+            "schedule": "*/5 * * * *",
+            "instance_class": f"Vendor\\Fact{suffix}\\Cron\\Sync",
+            "method": "execute",
+        }
+    ]
+    assert cron_by_name["results"] == expected_cron
+    assert cron_by_class["results"] == expected_cron
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_returns_nothing_for_an_unknown_fact(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    await _module_with_facts(db_session, suffix)
+
+    for kind in ("db_table", "webapi_route", "config_path", "cron_job"):
+        result = await find_by_fact(db_session, kind=kind, query=f"nothing-{suffix}")
+        assert result == {"kind": kind, "results": [], "truncated": False}
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_treats_like_wildcards_literally(db_session):
+    """'_' and '%' are LIKE wildcards; an unescaped '_' would let fact_x_orders
+    match a query like 'fact_x%orders' and turn every table into a hit."""
+    suffix = uuid.uuid4().hex[:8]
+    await _module_with_facts(db_session, suffix)
+
+    result = await find_by_fact(db_session, kind="db_table", query=f"fact%{suffix}")
+    assert result["results"] == []
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_caps_a_broad_match(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_bare_module(db_session, suffix)
+    db_session.add_all(
+        [DbTable(module_id=module.id, table_name=f"cap_{suffix}_{i:03d}", column_count=1) for i in range(51)]
+    )
+    await db_session.flush()
+
+    result = await find_by_fact(db_session, kind="db_table", query=f"cap_{suffix}_")
+
+    assert len(result["results"]) == 50
+    assert result["truncated"] is True
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_rejects_an_unknown_kind(db_session):
+    result = await find_by_fact(db_session, kind="plugin", query="x")
+
+    assert result == {"error": "unknown kind 'plugin'; use one of db_table, webapi_route, config_path, cron_job"}
