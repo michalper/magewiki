@@ -34,6 +34,8 @@ function moduleDetail(overrides: Partial<Record<string, unknown>> = {}) {
     plugins: [],
     observers: [],
     config_fields: [],
+    layout_handles: [],
+    layout_changes: [],
     quality_findings: [],
     ...overrides,
   };
@@ -361,6 +363,74 @@ describe("ModuleDetailClient", () => {
       expect(screen.getByText("vendor_module")).toBeInTheDocument();
       expect(screen.getByText("Enabled")).toBeInTheDocument();
       expect(screen.queryByText(/raw prose, should not render/)).not.toBeInTheDocument();
+    });
+
+    it("renders a Layout card with removes, moves and page handles", async () => {
+      mockApis({
+        module: moduleDetail({
+          layout_handles: [
+            { area: "frontend", handle: "catalog_product_view", declares: 2, references: 1, removes: 1, moves: 1 },
+            { area: "adminhtml", handle: "default", declares: 0, references: 0, removes: 0, moves: 0 },
+          ],
+          layout_changes: [
+            {
+              area: "frontend",
+              handle: "catalog_product_view",
+              op: "remove",
+              element_name: "product.info.sku",
+              target: null,
+              file_path: "view/frontend/layout/catalog_product_view.xml",
+              line: 4,
+            },
+            {
+              area: "frontend",
+              handle: "catalog_product_view",
+              op: "move",
+              element_name: "product.info.stock.sku",
+              target: "product.info.main",
+              file_path: "view/frontend/layout/catalog_product_view.xml",
+              line: null,
+            },
+          ],
+        }),
+      });
+      renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+      const card = await screen.findByRole("heading", { name: "Layout" });
+      const scope = within(card.parentElement!);
+      expect(scope.getByText("Removes")).toBeInTheDocument();
+      expect(scope.getByText("product.info.sku")).toBeInTheDocument();
+      expect(scope.getByText("view/frontend/layout/catalog_product_view.xml:4")).toBeInTheDocument();
+      expect(scope.getByText("Moves")).toBeInTheDocument();
+      expect(scope.getByText("product.info.main")).toBeInTheDocument();
+      // No line number -> no ":line" suffix.
+      expect(scope.getByText("view/frontend/layout/catalog_product_view.xml")).toBeInTheDocument();
+      expect(scope.getByText("Pages (2)")).toBeInTheDocument();
+      expect(scope.getByTitle("2 declared, 1 referenced, 1 removed, 1 moved")).toHaveTextContent(
+        "frontend catalog_product_view",
+      );
+    });
+
+    it("shows only page handles in the Layout card when the module removes and moves nothing", async () => {
+      mockApis({
+        module: moduleDetail({
+          layout_handles: [{ area: "frontend", handle: "default", declares: 3, references: 0, removes: 0, moves: 0 }],
+        }),
+      });
+      renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+      const card = await screen.findByRole("heading", { name: "Layout" });
+      const scope = within(card.parentElement!);
+      expect(scope.queryByText("Removes and moves")).not.toBeInTheDocument();
+      expect(scope.getByText("Pages (1)")).toBeInTheDocument();
+    });
+
+    it("shows no Layout card for a module without layout files", async () => {
+      mockApis();
+      renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+      await screen.findByText("Vendor_Module");
+      expect(screen.queryByRole("heading", { name: "Layout" })).not.toBeInTheDocument();
     });
 
     it("falls back to the field_id when a config field has no label, and omits the type suffix when unset", async () => {

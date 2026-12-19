@@ -158,6 +158,17 @@ class WidgetEntry:
 
 
 @dataclass
+class LayoutOpEntry:
+    area: str
+    handle: str
+    op: str
+    element_name: str
+    target: str | None
+    file_path: str
+    line: int | None
+
+
+@dataclass
 class MenuItemEntry:
     menu_item_id: str
     title: str | None

@@ -53,6 +53,12 @@ export const CHECK_TYPES: { key: string; severity: Severity; label: (n: number) 
     severity: "warning",
     label: (n) => `${n} email-template-conflict${n === 1 ? "" : "s"}`,
   },
+  {
+    key: "layout_removed_element_used",
+    severity: "warning",
+    label: (n) => `${n} layout-removal-conflict${n === 1 ? "" : "s"}`,
+  },
+  { key: "layout_move_conflict", severity: "warning", label: (n) => `${n} layout-move-conflict${n === 1 ? "" : "s"}` },
 ];
 
 export function sumFindingCounts(findingCounts: Record<string, number>): number {

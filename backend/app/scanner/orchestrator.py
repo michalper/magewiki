@@ -31,6 +31,7 @@ from app.models import (
     ModuleDependency,
     ModuleEmailTemplate,
     ModuleIndexer,
+    ModuleLayoutOp,
     ModuleMenuItem,
     ModuleMview,
     ModuleQualityFinding,
@@ -73,6 +74,7 @@ from app.scanner.dto import (
     EventObserverEntry,
     GraphQlFieldEntry,
     IndexerEntry,
+    LayoutOpEntry,
     MenuItemEntry,
     ModuleXmlResult,
     MviewEntry,
@@ -97,6 +99,12 @@ from app.scanner.history import write_history_snapshots
 from app.scanner.indexer_conflicts import IndexerRow, detect_indexer_conflicts
 from app.scanner.indexer_xml import parse_indexer_xml
 from app.scanner.installed_versions import parse_installed_versions
+from app.scanner.layout_conflicts import (
+    LayoutOpRow,
+    detect_layout_move_conflicts,
+    detect_layout_removed_element_used,
+)
+from app.scanner.layout_xml import parse_module_layouts
 from app.scanner.license_check import check_license_risk
 from app.scanner.magento_upgrade import check_magento_upgrade_readiness
 from app.scanner.menu_conflicts import MenuItemRow, detect_menu_item_id_conflicts
@@ -218,6 +226,7 @@ class _ParsedModule:
     mviews: list[MviewEntry]
     routes: list[RouteEntry]
     widgets: list[WidgetEntry]
+    layout_ops: list[LayoutOpEntry]
     menu_items: list[MenuItemEntry]
     cache_types: list[CacheTypeEntry]
     email_templates: list[EmailTemplateEntry]
@@ -256,6 +265,7 @@ def _parse_module(d: DiscoveredModule) -> _ParsedModule:
         *parse_widget_xml(d.root / "view" / "frontend" / "widget.xml"),
         *parse_widget_xml(d.root / "view" / "adminhtml" / "widget.xml"),
     ]
+    layout_ops = parse_module_layouts(d.root)
     menu_items = parse_menu_xml(d.root / "etc" / "adminhtml" / "menu.xml")
     cache_types = parse_cache_xml(d.root / "etc" / "cache.xml")
     email_templates = parse_email_templates_xml(d.root / "etc" / "email_templates.xml")
@@ -277,6 +287,7 @@ def _parse_module(d: DiscoveredModule) -> _ParsedModule:
         mviews=mviews,
         routes=routes,
         widgets=widgets,
+        layout_ops=layout_ops,
         menu_items=menu_items,
         cache_types=cache_types,
         email_templates=email_templates,
@@ -653,6 +664,9 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     # Same reasoning again: needs every scanned module's email_templates
     # already committed, recomputes across the whole repo_root.
     await _detect_and_persist_email_template_id_conflicts(session, root)
+    # Same reasoning again: needs every scanned module's layout_ops already
+    # committed, recomputes across the whole repo_root.
+    await _detect_and_persist_layout_conflicts(session, root)
 
     # Phase 16: module history. Runs last, after every conflict check above,
     # since a module's finding_counts aren't complete until cross-module
@@ -946,6 +960,34 @@ async def _detect_and_persist_widget_id_conflicts(session: AsyncSession, root: P
     await _persist_conflict_findings(session, root, "widget_id_conflict", findings)
 
 
+async def _detect_and_persist_layout_conflicts(session: AsyncSession, root: Path) -> None:
+    # Declarations never take part in either check, and they are about two
+    # thirds of all layout rows, so they aren't fetched.
+    layout_rows = (
+        await session.execute(
+            select(
+                ModuleLayoutOp.module_id,
+                Module.name,
+                ModuleLayoutOp.area,
+                ModuleLayoutOp.handle,
+                ModuleLayoutOp.op,
+                ModuleLayoutOp.element_name,
+                ModuleLayoutOp.target,
+                ModuleLayoutOp.file_path,
+                ModuleLayoutOp.line,
+            )
+            .join(Module, Module.id == ModuleLayoutOp.module_id)
+            .where(Module.repo_root == str(root), ModuleLayoutOp.op.in_(("reference", "remove", "move")))
+        )
+    ).all()
+    rows = [LayoutOpRow(*row) for row in layout_rows]
+
+    await _persist_conflict_findings(
+        session, root, "layout_removed_element_used", detect_layout_removed_element_used(rows)
+    )
+    await _persist_conflict_findings(session, root, "layout_move_conflict", detect_layout_move_conflicts(rows))
+
+
 async def _detect_and_persist_menu_item_id_conflicts(session: AsyncSession, root: Path) -> None:
     menu_item_rows = (
         await session.execute(
@@ -1043,6 +1085,7 @@ _ModuleChildModel = (
     | type[ModuleMenuItem]
     | type[ModuleCacheType]
     | type[ModuleEmailTemplate]
+    | type[ModuleLayoutOp]
 )
 
 
@@ -1259,6 +1302,7 @@ async def _persist_module(
     await _sync_module_children(session, module.id, ModuleMview, pm.mviews)
     await _sync_module_children(session, module.id, ModuleRoute, pm.routes)
     await _sync_module_children(session, module.id, ModuleWidget, pm.widgets)
+    await _sync_module_children(session, module.id, ModuleLayoutOp, pm.layout_ops)
     await _sync_module_children(session, module.id, ModuleMenuItem, pm.menu_items)
     await _sync_module_children(session, module.id, ModuleCacheType, pm.cache_types)
     await _sync_module_children(session, module.id, ModuleEmailTemplate, pm.email_templates)

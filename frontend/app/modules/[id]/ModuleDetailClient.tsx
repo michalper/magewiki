@@ -267,6 +267,60 @@ function ObserversSectionCard({
   );
 }
 
+function LayoutSectionCard({
+  handles,
+  changes,
+}: {
+  handles: ModuleDetail["layout_handles"];
+  changes: ModuleDetail["layout_changes"];
+}) {
+  // Removes and moves are listed in full -- those are what change a page
+  // another module built. Declarations and references are only counted per
+  // page handle; Magento_Catalog alone declares hundreds of blocks.
+  return (
+    <CollapsibleCard title="Layout" collapsible={handles.length + changes.length > 12}>
+      {changes.length > 0 && (
+        <div className="mb-4">
+          <div className="text-xs text-muted-foreground mb-2">Removes and moves</div>
+          <ul className="space-y-2">
+            {changes.map((c) => (
+              <li key={`${c.file_path}:${c.line}:${c.element_name}`}>
+                <span className="font-medium">{c.op === "remove" ? "Removes" : "Moves"}</span>{" "}
+                <span className="font-mono text-xs">{c.element_name}</span>
+                {c.op === "move" && c.target && (
+                  <>
+                    {" "}
+                    to <span className="font-mono text-xs">{c.target}</span>
+                  </>
+                )}{" "}
+                <span className="text-muted-foreground">
+                  on {c.area} <span className="font-mono text-xs">{c.handle}</span>
+                </span>
+                <div className="font-mono text-xs text-muted-foreground">
+                  {c.file_path}
+                  {c.line !== null ? `:${c.line}` : ""}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="text-xs text-muted-foreground mb-2">Pages ({handles.length})</div>
+      <div className="flex flex-wrap gap-1.5">
+        {handles.map((h) => (
+          <span
+            key={`${h.area}:${h.handle}`}
+            title={`${h.declares} declared, ${h.references} referenced, ${h.removes} removed, ${h.moves} moved`}
+            className="text-xs rounded-full bg-muted px-2.5 py-1"
+          >
+            <span className="text-muted-foreground">{h.area}</span> <span className="font-mono">{h.handle}</span>
+          </span>
+        ))}
+      </div>
+    </CollapsibleCard>
+  );
+}
+
 // No Tailwind typography plugin in this project — style the rendered README
 // Markdown directly instead of pulling in another dependency for it.
 function readmeMarkdownComponents(idByName: Map<string, number>): Components {
@@ -652,6 +706,13 @@ export default function ModuleDetailClient({ id }: { id: string }) {
                 );
               })()}
           </div>
+
+          {moduleQuery.data.layout_handles.length > 0 && (
+            <LayoutSectionCard
+              handles={moduleQuery.data.layout_handles}
+              changes={moduleQuery.data.layout_changes}
+            />
+          )}
 
           {moduleQuery.data.quality_findings.length > 0 && (
             <div className="rounded-2xl bg-card p-5 shadow-sm">
