@@ -137,7 +137,7 @@ async def get_dependencies(session: AsyncSession, module: Module) -> dict[str, A
         await session.scalars(
             select(Module.name)
             .join(ModuleDependency, ModuleDependency.module_id == Module.id)
-            .where(ModuleDependency.depends_on_name == module.name)
+            .where(ModuleDependency.depends_on_name == module.name, Module.repo_root == module.repo_root)
         )
     ).all()
 

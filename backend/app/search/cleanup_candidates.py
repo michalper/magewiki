@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models import (
     DiPlugin,
@@ -38,23 +39,29 @@ async def find_orphaned_disabled_modules(session: AsyncSession, limit: int = 20)
     *module* pointing at it, so it isn't a deprecation candidate the same way
     a disabled-and-unreferenced one is.
     """
+    # A reference only counts from a module in the same store: another store's
+    # module with the same name or class is a different installation.
+    referrer = aliased(Module)
     has_dependency = (
         select(ModuleDependency.id)
-        .where(ModuleDependency.depends_on_name == Module.name)
+        .join(referrer, referrer.id == ModuleDependency.module_id)
+        .where(ModuleDependency.depends_on_name == Module.name, referrer.repo_root == Module.repo_root)
         .correlate(Module)
         .exists()
     )
     has_preference_override = (
         select(DiPreference.id)
         .join(PhpClass, PhpClass.fqcn == DiPreference.for_type)
-        .where(PhpClass.module_id == Module.id)
+        .join(referrer, referrer.id == DiPreference.module_id)
+        .where(PhpClass.module_id == Module.id, referrer.repo_root == Module.repo_root)
         .correlate(Module)
         .exists()
     )
     has_plugin = (
         select(DiPlugin.id)
         .join(PhpClass, PhpClass.fqcn == DiPlugin.intercepted_type)
-        .where(PhpClass.module_id == Module.id)
+        .join(referrer, referrer.id == DiPlugin.module_id)
+        .where(PhpClass.module_id == Module.id, referrer.repo_root == Module.repo_root)
         .correlate(Module)
         .exists()
     )

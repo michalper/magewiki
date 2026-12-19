@@ -17,7 +17,7 @@ from app.search.cleanup_candidates import find_orphaned_disabled_modules
 
 async def _make_module(session, suffix: str, *, name: str | None = None, enabled: bool = False) -> Module:
     module = Module(
-        repo_root=f"/tmp/cleanup-candidates-test-{suffix}",
+        repo_root=f"/tmp/cleanup-candidates-test-{suffix[:8]}",  # one store per test
         name=name or f"CleanupTestModule_{suffix}",
         path=".",
         source_type="standalone",

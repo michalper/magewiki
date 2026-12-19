@@ -1293,7 +1293,7 @@ async def get_module_dependency_graph(
         dependency_names = [dep.depends_on_name for dep in dependencies]
         modules_by_name = {
             m.name: m
-            for m in (await session.scalars(select(Module).where(Module.name.in_(dependency_names)))).all()
+            for m in (await session.scalars(select(Module).where(Module.name.in_(dependency_names), Module.repo_root == module.repo_root))).all()
         }
         for dep in dependencies:
             target_module = modules_by_name.get(dep.depends_on_name)
@@ -1304,7 +1304,7 @@ async def get_module_dependency_graph(
             await session.execute(
                 select(Module)
                 .join(ModuleDependency, ModuleDependency.module_id == Module.id)
-                .where(ModuleDependency.depends_on_name == module.name)
+                .where(ModuleDependency.depends_on_name == module.name, Module.repo_root == module.repo_root)
             )
         ).scalars().all()
         for source_module in reverse_dependencies:
@@ -1318,7 +1318,10 @@ async def get_module_dependency_graph(
                 await session.execute(
                     select(Module, PhpClass.fqcn)
                     .join(PhpClass, PhpClass.module_id == Module.id)
-                    .where(PhpClass.fqcn.in_([pref.for_type for pref in preferences]))
+                    .where(
+                        PhpClass.fqcn.in_([pref.for_type for pref in preferences]),
+                        Module.repo_root == module.repo_root,
+                    )
                 )
             ).all()
         }
@@ -1332,7 +1335,7 @@ async def get_module_dependency_graph(
                 await session.execute(
                     select(Module)
                     .join(DiPreference, DiPreference.module_id == Module.id)
-                    .where(DiPreference.for_type.in_(own_fqcns))
+                    .where(DiPreference.for_type.in_(own_fqcns), Module.repo_root == module.repo_root)
                 )
             ).scalars().all()
             for source_module in reverse_preferences:
@@ -1346,7 +1349,10 @@ async def get_module_dependency_graph(
                 await session.execute(
                     select(Module, PhpClass.fqcn)
                     .join(PhpClass, PhpClass.module_id == Module.id)
-                    .where(PhpClass.fqcn.in_([plugin.intercepted_type for plugin in plugins]))
+                    .where(
+                        PhpClass.fqcn.in_([plugin.intercepted_type for plugin in plugins]),
+                        Module.repo_root == module.repo_root,
+                    )
                 )
             ).all()
         }
@@ -1360,7 +1366,7 @@ async def get_module_dependency_graph(
                 await session.execute(
                     select(Module)
                     .join(DiPlugin, DiPlugin.module_id == Module.id)
-                    .where(DiPlugin.intercepted_type.in_(own_fqcns))
+                    .where(DiPlugin.intercepted_type.in_(own_fqcns), Module.repo_root == module.repo_root)
                 )
             ).scalars().all()
             for source_module in reverse_plugins:

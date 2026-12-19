@@ -60,7 +60,10 @@ async def get_removal_impact(session: AsyncSession, module: Module, max_depth: i
                 await session.execute(
                     select(Module)
                     .join(ModuleDependency, ModuleDependency.module_id == Module.id)
-                    .where(ModuleDependency.depends_on_name == target_module.name)
+                    .where(
+                        ModuleDependency.depends_on_name == target_module.name,
+                        Module.repo_root == target_module.repo_root,
+                    )
                 )
             ).scalars().all()
             for source_module in reverse_dependents:
@@ -76,7 +79,7 @@ async def get_removal_impact(session: AsyncSession, module: Module, max_depth: i
                 await session.execute(
                     select(Module)
                     .join(DiPreference, DiPreference.module_id == Module.id)
-                    .where(DiPreference.for_type.in_(own_fqcns))
+                    .where(DiPreference.for_type.in_(own_fqcns), Module.repo_root == target_module.repo_root)
                 )
             ).scalars().all()
             for source_module in reverse_preferences:
@@ -86,7 +89,7 @@ async def get_removal_impact(session: AsyncSession, module: Module, max_depth: i
                 await session.execute(
                     select(Module)
                     .join(DiPlugin, DiPlugin.module_id == Module.id)
-                    .where(DiPlugin.intercepted_type.in_(own_fqcns))
+                    .where(DiPlugin.intercepted_type.in_(own_fqcns), Module.repo_root == target_module.repo_root)
                 )
             ).scalars().all()
             for source_module in reverse_plugins:

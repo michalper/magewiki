@@ -11,7 +11,7 @@ from app.search.removal_impact import get_removal_impact
 
 async def _make_module(session, suffix: str, *, name: str | None = None) -> Module:
     module = Module(
-        repo_root=f"/tmp/removal-impact-test-{suffix}",
+        repo_root=f"/tmp/removal-impact-test-{suffix[:8]}",  # one store per test
         name=name or f"RemovalImpactTestModule_{suffix}",
         path=".",
         source_type="standalone",
