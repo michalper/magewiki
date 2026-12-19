@@ -126,6 +126,26 @@ def test_collect_sources_find_module_version_drift_covers_every_store():
     assert {k[0] for k in sources} == {1, 2}
 
 
+def test_collect_sources_get_removal_impact_covers_target_and_impacted():
+    sources: dict[tuple, Source] = {}
+    result = {
+        "found": True,
+        "module_id": 1,
+        "module_name": "Vendor_Target",
+        "impacted_modules": [
+            {"module_id": 2, "module_name": "Vendor_Dependent", "hop": 1, "relation": "sequence"}
+        ],
+    }
+    _collect_sources("get_removal_impact", {}, result, sources)
+    assert {k[0] for k in sources} == {1, 2}
+
+
+def test_collect_sources_get_removal_impact_not_found():
+    sources: dict[tuple, Source] = {}
+    _collect_sources("get_removal_impact", {}, {"found": False}, sources)
+    assert sources == {}
+
+
 def test_collect_sources_unknown_tool_name_is_a_no_op():
     sources: dict[tuple, Source] = {}
     _collect_sources("some_future_tool", {}, {"anything": True}, sources)
