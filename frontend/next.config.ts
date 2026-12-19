@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Next 16.5 made `next dev` write an upgrade-instructions block into
+    // AGENTS.md by default. In docker-compose ./frontend is bind-mounted
+    // and not writable by the container's `node` user (it's owned by the
+    // host/CI user), so that write crashed the dev server with EACCES.
+    agentUpgrade: false,
+  },
   turbopack: {
     // The repo root's own package.json/package-lock.json (for the Neon
     // integration) makes Next.js see two lockfiles and guess at the
