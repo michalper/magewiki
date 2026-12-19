@@ -36,6 +36,7 @@ function moduleDetail(overrides: Partial<Record<string, unknown>> = {}) {
     config_fields: [],
     layout_handles: [],
     layout_changes: [],
+    extension_attributes: [],
     quality_findings: [],
     ...overrides,
   };
@@ -423,6 +424,36 @@ describe("ModuleDetailClient", () => {
       const scope = within(card.parentElement!);
       expect(scope.queryByText("Removes and moves")).not.toBeInTheDocument();
       expect(scope.getByText("Pages (1)")).toBeInTheDocument();
+    });
+
+    it("renders an Extension attributes card grouped by interface", async () => {
+      mockApis({
+        module: moduleDetail({
+          extension_attributes: [
+            { for_interface: "Magento\\Catalog\\Api\\Data\\ProductInterface", code: "badge", attr_type: "string[]", line: 9 },
+            { for_interface: "Magento\\Sales\\Api\\Data\\OrderInterface", code: "delivery_date", attr_type: "string", line: 4 },
+            { for_interface: "Magento\\Sales\\Api\\Data\\OrderInterface", code: "gift_note", attr_type: "int", line: null },
+          ],
+        }),
+      });
+      renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+      const card = await screen.findByRole("heading", { name: "Extension attributes" });
+      const scope = within(card.parentElement!);
+      // Each interface is listed once, with its own fields underneath.
+      expect(scope.getAllByText("Magento\\Sales\\Api\\Data\\OrderInterface")).toHaveLength(1);
+      expect(scope.getByText("Magento\\Catalog\\Api\\Data\\ProductInterface")).toBeInTheDocument();
+      expect(scope.getByText("delivery_date:")).toBeInTheDocument();
+      expect(scope.getByText("gift_note:")).toBeInTheDocument();
+      expect(scope.getByText("string[]")).toBeInTheDocument();
+    });
+
+    it("shows no Extension attributes card when the module adds none", async () => {
+      mockApis();
+      renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+      await screen.findByText("Vendor_Module");
+      expect(screen.queryByRole("heading", { name: "Extension attributes" })).not.toBeInTheDocument();
     });
 
     it("shows no Layout card for a module without layout files", async () => {

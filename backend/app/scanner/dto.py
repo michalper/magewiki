@@ -158,6 +158,14 @@ class WidgetEntry:
 
 
 @dataclass
+class ExtensionAttributeEntry:
+    for_interface: str
+    code: str
+    attr_type: str
+    line: int | None
+
+
+@dataclass
 class LayoutOpEntry:
     area: str
     handle: str

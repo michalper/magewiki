@@ -59,6 +59,11 @@ export const CHECK_TYPES: { key: string; severity: Severity; label: (n: number) 
     label: (n) => `${n} layout-removal-conflict${n === 1 ? "" : "s"}`,
   },
   { key: "layout_move_conflict", severity: "warning", label: (n) => `${n} layout-move-conflict${n === 1 ? "" : "s"}` },
+  {
+    key: "extension_attribute_type_conflict",
+    severity: "warning",
+    label: (n) => `${n} extension-attr-conflict${n === 1 ? "" : "s"}`,
+  },
 ];
 
 export function sumFindingCounts(findingCounts: Record<string, number>): number {

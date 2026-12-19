@@ -18,6 +18,7 @@ from app.models import (
     Module,
     ModuleDependency,
     ModuleDocument,
+    ModuleExtensionAttribute,
     ModuleHistorySnapshot,
     ModuleLayoutOp,
     ModuleQualityFinding,
@@ -374,13 +375,14 @@ async def find_by_event(session: AsyncSession, event_name: str) -> dict[str, Any
     }
 
 
-_FACT_KINDS = ("db_table", "webapi_route", "config_path", "cron_job", "layout_handle", "layout_element")
+_FACT_KINDS = ("db_table", "webapi_route", "config_path", "cron_job", "layout_handle", "layout_element", "extension_attribute")
 
 
 async def find_by_fact(session: AsyncSession, kind: str, query: str) -> dict[str, Any]:
     """Reverse lookup over parsed structural facts: which module owns a database
     table, exposes a REST route, declares an admin config path, registers a
-    cron job, changes a layout page handle, or touches a layout block. get_module already shows these per module; this answers the
+    cron job, changes a layout page handle, touches a layout block, or adds an
+    extension attribute to a data interface. get_module already shows these per module; this answers the
     question the other way round, when the module isn't known yet. Same
     substring match, cap and truncated flag as find_by_event.
     """
@@ -539,6 +541,33 @@ async def find_by_fact(session: AsyncSession, kind: str, query: str) -> dict[str
                 "line": op.line,
             }
             for op, name in element_rows
+        ]
+    elif kind == "extension_attribute":
+        # Matches the attribute code or the interface, so a question about
+        # "everything added to orders" works with just "OrderInterface".
+        attribute_rows = (
+            await session.execute(
+                select(ModuleExtensionAttribute, Module.name)
+                .join(Module, Module.id == ModuleExtensionAttribute.module_id)
+                .where(
+                    ModuleExtensionAttribute.code.ilike(like) | ModuleExtensionAttribute.for_interface.ilike(like)
+                )
+                .order_by(ModuleExtensionAttribute.for_interface, ModuleExtensionAttribute.code, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        attribute_rows, truncated = _split_truncated(attribute_rows)
+        results = [
+            {
+                "module_id": a.module_id,
+                "module_name": name,
+                "for_interface": a.for_interface,
+                "code": a.code,
+                "type": a.attr_type,
+                "file_path": "etc/extension_attributes.xml",
+                "line": a.line,
+            }
+            for a, name in attribute_rows
         ]
     else:
         return {"error": f"unknown kind {kind!r}; use one of {', '.join(_FACT_KINDS)}"}
@@ -1006,7 +1035,9 @@ TOOL_SCHEMAS = [
                 "page handle, e.g. 'checkout_index_index'; one row per module and area with counts of blocks it "
                 "declares/references/removes/moves there), layout_element (match on layout block/container name, "
                 "e.g. 'product.info.sku'; one row per operation: declare_block/declare_container/reference/"
-                "remove/move, with target = block class or move destination). Substring match, case-"
+                "remove/move, with target = block class or move destination), extension_attribute (match on the "
+                "attribute code or the data interface it extends, e.g. 'delivery_date' or 'OrderInterface'). "
+                "Substring match, case-"
                 f"insensitive. Matches are capped at {_IDENTIFIER_MATCH_LIMIT}; if `truncated` is true the list "
                 "is incomplete and you must say so rather than presenting it as exhaustive."
             ),
@@ -1072,7 +1103,7 @@ TOOL_SCHEMAS = [
                 "graphql_field_conflict, acl_resource_conflict, missing_acl, indexer_id_conflict, "
                 "view_id_conflict, route_id_conflict, frontname_conflict, virtual_type_conflict, "
                 "widget_id_conflict, menu_item_id_conflict, cache_type_conflict, email_template_id_conflict, "
-                "layout_removed_element_used, layout_move_conflict. "
+                "layout_removed_element_used, layout_move_conflict, extension_attribute_type_conflict. "
                 "When check_type is set, each returned module also has a finding_count for that specific check_type."
             ),
             "parameters": {

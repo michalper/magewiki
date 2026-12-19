@@ -653,6 +653,17 @@ export interface components {
             /** Disabled */
             disabled: boolean;
         };
+        /** ExtensionAttributeSummary */
+        ExtensionAttributeSummary: {
+            /** For Interface */
+            for_interface: string;
+            /** Code */
+            code: string;
+            /** Attr Type */
+            attr_type: string;
+            /** Line */
+            line: number | null;
+        };
         /**
          * FindingsByPathResponse
          * @description GET /modules/findings-by-path's response -- the PR-gate CI script
@@ -1026,6 +1037,11 @@ export interface components {
              * @default []
              */
             layout_changes: components["schemas"]["LayoutChangeSummary"][];
+            /**
+             * Extension Attributes
+             * @default []
+             */
+            extension_attributes: components["schemas"]["ExtensionAttributeSummary"][];
             /**
              * Quality Findings
              * @default []

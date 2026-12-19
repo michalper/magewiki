@@ -37,6 +37,7 @@ from app.models import (
     Module,
     ModuleDependency,
     ModuleDocument,
+    ModuleExtensionAttribute,
     ModuleHistorySnapshot,
     ModuleLayoutOp,
     ModuleQualityFinding,
@@ -1340,7 +1341,15 @@ async def test_find_by_fact_returns_nothing_for_an_unknown_fact(db_session):
     suffix = uuid.uuid4().hex[:8]
     await _module_with_facts(db_session, suffix)
 
-    for kind in ("db_table", "webapi_route", "config_path", "cron_job", "layout_handle", "layout_element"):
+    for kind in (
+        "db_table",
+        "webapi_route",
+        "config_path",
+        "cron_job",
+        "layout_handle",
+        "layout_element",
+        "extension_attribute",
+    ):
         result = await find_by_fact(db_session, kind=kind, query=f"nothing-{suffix}")
         assert result == {"kind": kind, "results": [], "truncated": False}
 
@@ -1378,7 +1387,7 @@ async def test_find_by_fact_rejects_an_unknown_kind(db_session):
     assert result == {
         "error": (
             "unknown kind 'plugin'; use one of db_table, webapi_route, config_path, cron_job, "
-            "layout_handle, layout_element"
+            "layout_handle, layout_element, extension_attribute"
         )
     }
 
@@ -1490,3 +1499,59 @@ async def test_find_by_fact_layout_kinds_cap_a_broad_match(db_session):
     for result in (handles, elements):
         assert len(result["results"]) == 50
         assert result["truncated"] is True
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_extension_attribute_matches_code_or_interface(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    order = f"Vendor{suffix}\\Api\\Data\\OrderInterface"
+    product = f"Vendor{suffix}\\Api\\Data\\ProductInterface"
+    module = await _make_bare_module(db_session, suffix)
+    db_session.add_all(
+        [
+            ModuleExtensionAttribute(module_id=module.id, for_interface=order, code=f"delivery_{suffix}", attr_type="string", line=4),
+            ModuleExtensionAttribute(module_id=module.id, for_interface=order, code=f"note_{suffix}", attr_type="int", line=5),
+            ModuleExtensionAttribute(module_id=module.id, for_interface=product, code=f"badge_{suffix}", attr_type="string[]", line=9),
+        ]
+    )
+    await db_session.flush()
+
+    by_code = await find_by_fact(db_session, kind="extension_attribute", query=f"DELIVERY_{suffix}")
+    assert by_code == {
+        "kind": "extension_attribute",
+        "results": [
+            {
+                "module_id": module.id,
+                "module_name": module.name,
+                "for_interface": order,
+                "code": f"delivery_{suffix}",
+                "type": "string",
+                "file_path": "etc/extension_attributes.xml",
+                "line": 4,
+            }
+        ],
+        "truncated": False,
+    }
+
+    by_interface = await find_by_fact(db_session, kind="extension_attribute", query=f"Vendor{suffix}\\Api\\Data\\Order")
+    assert [r["code"] for r in by_interface["results"]] == [f"delivery_{suffix}", f"note_{suffix}"]
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_extension_attribute_caps_a_broad_match(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_bare_module(db_session, suffix)
+    db_session.add_all(
+        [
+            ModuleExtensionAttribute(
+                module_id=module.id, for_interface="X", code=f"cap_{suffix}_{i:03d}", attr_type="string", line=i
+            )
+            for i in range(51)
+        ]
+    )
+    await db_session.flush()
+
+    result = await find_by_fact(db_session, kind="extension_attribute", query=f"cap_{suffix}_")
+
+    assert len(result["results"]) == 50
+    assert result["truncated"] is True
