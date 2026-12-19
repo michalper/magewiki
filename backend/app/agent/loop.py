@@ -107,7 +107,7 @@ def _collect_sources(
     elif tool_name == "get_dependencies":
         if result.get("found"):
             _add(args.get("module_id"), result.get("module_name"))
-    elif tool_name == "find_by_event":
+    elif tool_name in ("find_by_event", "find_by_fact"):
         for r in result.get("results", []):
             _add(r.get("module_id"), r.get("module_name"))
     elif tool_name == "find_by_class":
