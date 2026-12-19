@@ -658,7 +658,7 @@ class Chunk(Base):
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
     chunk_type: Mapped[str] = mapped_column(Text)
     relative_path: Mapped[str | None] = mapped_column(Text)
-    method_id: Mapped[int | None] = mapped_column(ForeignKey("php_class_methods.id", ondelete="CASCADE"))
+    method_id: Mapped[int | None] = mapped_column(ForeignKey("php_class_methods.id", ondelete="SET NULL"))
     content_hash: Mapped[str] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text)
     # Must match EMBEDDING_DIMENSIONS / the migrations (see
