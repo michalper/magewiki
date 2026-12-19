@@ -73,9 +73,9 @@ def _vector(active: dict[int, float]) -> list[float]:
     return v
 
 
-async def _make_bare_module(session, suffix: str, name: str | None = None) -> Module:
+async def _make_bare_module(session, suffix: str, name: str | None = None, repo_root: str | None = None) -> Module:
     module = Module(
-        repo_root=f"/tmp/agent-tools-test-{suffix}",
+        repo_root=repo_root or f"/tmp/agent-tools-test-{suffix[:8]}",  # one store per test by default
         name=name or f"AgentToolsTestModule_{suffix}",
         path=".",
         source_type="standalone",
@@ -581,7 +581,7 @@ async def test_recommend_module_cleanup_returns_a_merge_candidate_from_a_real_du
 async def test_recommend_module_cleanup_returns_a_deprecation_candidate_with_finding_context(db_session):
     suffix = uuid.uuid4().hex[:8]
     orphan = Module(
-        repo_root=f"/tmp/agent-tools-cleanup-test-{suffix}",
+        repo_root=f"/tmp/agent-tools-test-{suffix}",
         name=f"CleanupOrphan_{suffix}",
         path=".",
         source_type="standalone",
@@ -611,7 +611,7 @@ async def test_recommend_module_cleanup_returns_a_deprecation_candidate_with_fin
 async def test_recommend_module_cleanup_excludes_a_disabled_module_something_still_depends_on(db_session):
     suffix = uuid.uuid4().hex[:8]
     referenced = Module(
-        repo_root=f"/tmp/agent-tools-cleanup-test-{suffix}",
+        repo_root=f"/tmp/agent-tools-test-{suffix}",
         name=f"CleanupReferenced_{suffix}",
         path=".",
         source_type="standalone",
@@ -901,8 +901,8 @@ async def test_list_modules_breaks_name_ties_deterministically_across_pages(db_s
     # the tiebreaker is actually in the query, see its docstring for why.
     suffix = uuid.uuid4().hex[:8]
     shared_name = f"Shared_{suffix}"
-    first = await _make_bare_module(db_session, f"{suffix}-a", name=shared_name)
-    second = await _make_bare_module(db_session, f"{suffix}-b", name=shared_name)
+    first = await _make_bare_module(db_session, f"{suffix}-a", name=shared_name, repo_root=f"/tmp/store-a-{suffix}")
+    second = await _make_bare_module(db_session, f"{suffix}-b", name=shared_name, repo_root=f"/tmp/store-b-{suffix}")
 
     cache = AnalysisCache(
         content_hash=f"doc-{suffix}",

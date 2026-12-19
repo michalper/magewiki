@@ -12,7 +12,7 @@ from app.models import DiPlugin, DiPreference, Module, ModuleDependency, PhpClas
 
 async def _make_module(session, suffix: str, name: str) -> Module:
     module = Module(
-        repo_root=f"/tmp/graph-test-{suffix}",
+        repo_root=f"/tmp/graph-test-{suffix[:8]}",  # one store per test
         name=name,
         path=".",
         source_type="standalone",
