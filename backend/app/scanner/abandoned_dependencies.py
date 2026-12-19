@@ -30,7 +30,12 @@ async def _fetch_from_packagist(package_name: str) -> dict[str, Any] | None:
         async with httpx.AsyncClient(timeout=10.0) as client:
             response = await client.get(_P2_URL_TEMPLATE.format(package=package_name))
             if response.status_code == 404:
-                return None
+                # Not on Packagist (magento/framework, every magento/module-*,
+                # private vendor packages). An empty but valid answer gets cached
+                # like a real one, so it isn't fetched again for every module on
+                # every scan; it yields no finding, same as before. Network and
+                # 5xx errors still return None and are retried next time.
+                return {"packages": {}}
             response.raise_for_status()
             data: dict[str, Any] = response.json()
             return data
