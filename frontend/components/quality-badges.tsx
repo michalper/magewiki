@@ -8,6 +8,11 @@ export const CHECK_TYPES: { key: string; severity: Severity; label: (n: number) 
   { key: "hardcoded_secret", severity: "blocking", label: (n) => `${n} secret${n === 1 ? "" : "s"}` },
   { key: "security_advisory", severity: "blocking", label: (n) => `${n} CVE` },
   { key: "composer_completeness", severity: "warning", label: (n) => `${n} composer` },
+  {
+    key: "undeclared_dependency",
+    severity: "warning",
+    label: (n) => `${n} undeclared-dep${n === 1 ? "" : "s"}`,
+  },
   { key: "deprecated_annotation", severity: "warning", label: (n) => `${n} deprecated` },
   { key: "abandoned_dependency", severity: "warning", label: (n) => `${n} abandoned` },
   { key: "outdated_dependency", severity: "info", label: (n) => `${n} outdated` },

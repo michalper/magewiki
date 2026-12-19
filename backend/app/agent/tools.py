@@ -28,6 +28,7 @@ from app.models import (
 from app.search.cleanup_candidates import (
     find_orphaned_disabled_modules as _find_orphaned_disabled_modules,
 )
+from app.search.code_dependencies import find_direct_code_dependents
 from app.search.hybrid import hybrid_search
 from app.search.module_overlap import find_module_overlap as _find_module_overlap
 from app.search.query_rewrite import rewrite_query
@@ -232,6 +233,7 @@ async def get_module_dependency_graph(session: AsyncSession, module: Module, dep
 @_module_tool
 async def get_removal_impact(session: AsyncSession, module: Module, max_depth: int = 10) -> dict[str, Any]:
     impact = await _get_removal_impact(session, module, max_depth=max_depth)
+    code_dependents = await find_direct_code_dependents(session, module)
     return {
         "found": True,
         "module_id": module.id,
@@ -241,6 +243,16 @@ async def get_removal_impact(session: AsyncSession, module: Module, max_depth: i
             for e in impact.entries
         ],
         "truncated": impact.truncated,
+        "direct_code_dependents": [
+            {
+                "module_id": d.module_id,
+                "module_name": d.module_name,
+                "example_class": d.example_class,
+                "example_file": d.example_file,
+                "uses_class": d.uses_class,
+            }
+            for d in code_dependents
+        ],
     }
 
 
@@ -611,6 +623,22 @@ async def find_by_class(session: AsyncSession, identifier: str) -> dict[str, Any
             )
         ).all()
     )
+    # Classes whose constructor takes a matching class (or its generated
+    # Factory/Proxy, which a substring match on the name already covers).
+    injected_dependency = func.unnest(PhpClass.constructor_dependencies).column_valued("dependency")
+    injected_by, injected_by_truncated = _split_truncated(
+        (
+            await session.execute(
+                select(PhpClass, Module.name)
+                .join(Module, Module.id == PhpClass.module_id)
+                .where(
+                    select(injected_dependency).where(injected_dependency.ilike(like)).exists()
+                )
+                .order_by(PhpClass.fqcn)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+    )
     is_a_plugin_for, is_a_plugin_for_truncated = _split_truncated(
         (
             await session.execute(
@@ -651,6 +679,17 @@ async def find_by_class(session: AsyncSession, identifier: str) -> dict[str, Any
             for p, m in is_a_plugin_for
         ],
         "is_a_plugin_for_truncated": is_a_plugin_for_truncated,
+        "injected_by": [
+            {
+                "module_id": c.module_id,
+                "module_name": m,
+                "fqcn": c.fqcn,
+                "file_path": c.file_path,
+                "injects": [d for d in c.constructor_dependencies if identifier.lower() in d.lower()],
+            }
+            for c, m in injected_by
+        ],
+        "injected_by_truncated": injected_by_truncated,
     }
 
 
@@ -933,8 +972,12 @@ TOOL_SCHEMAS = [
                 "get_dependencies (direct, one-hop only, module.xml only), and from "
                 "recommend_module_cleanup's deprecation_candidates (a fleet-wide scan for modules with ZERO "
                 "incoming edges, not one named module's full impact set). Every real dependent counts "
-                "regardless of its own enabled state. Returns found=false if the module doesn't exist; check "
-                "`truncated` -- if true, the impact set is incomplete."
+                "regardless of its own enabled state. Also returns direct_code_dependents: modules whose classes "
+                "take one of this module's classes in their constructor -- real code usage that module.xml "
+                "often doesn't declare. Those are ONE hop only and never walked further (constructor links "
+                "between modules form cycles, so a transitive walk would report nearly every module); present "
+                "them as a separate list, with an example class each. Returns found=false if the module doesn't "
+                "exist; check `truncated` -- if true, the transitive impact set is incomplete."
             ),
             "parameters": {
                 "type": "object",
@@ -1057,7 +1100,9 @@ TOOL_SCHEMAS = [
             "name": "find_by_class",
             "description": (
                 "Find where a class/interface is defined, what overrides it (di.xml preference), what plugins "
-                "intercept it, and what it is itself a plugin for. Accepts a partial FQCN or class name. Each "
+                "intercept it, what it is itself a plugin for, and which classes take it in their constructor "
+                "(injected_by -- also matches Magento's generated XFactory/X\\Proxy). Accepts a partial FQCN or "
+                "class name. Each "
                 f"result list is capped at {_IDENTIFIER_MATCH_LIMIT}; check its matching `..._truncated` field -- "
                 "if true, that list is incomplete and you must say so rather than presenting it as exhaustive, "
                 "or ask for a more specific identifier."
@@ -1103,7 +1148,8 @@ TOOL_SCHEMAS = [
                 "graphql_field_conflict, acl_resource_conflict, missing_acl, indexer_id_conflict, "
                 "view_id_conflict, route_id_conflict, frontname_conflict, virtual_type_conflict, "
                 "widget_id_conflict, menu_item_id_conflict, cache_type_conflict, email_template_id_conflict, "
-                "layout_removed_element_used, layout_move_conflict, extension_attribute_type_conflict. "
+                "layout_removed_element_used, layout_move_conflict, extension_attribute_type_conflict, "
+                "undeclared_dependency. "
                 "When check_type is set, each returned module also has a finding_count for that specific check_type."
             ),
             "parameters": {

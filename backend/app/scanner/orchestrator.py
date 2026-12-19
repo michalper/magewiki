@@ -137,6 +137,11 @@ from app.scanner.secrets_scanner import scan_hardcoded_secrets
 from app.scanner.security_advisories import check_security_advisories
 from app.scanner.system_xml import parse_system_xml
 from app.scanner.test_presence import has_tests
+from app.scanner.undeclared_dependencies import (
+    ClassDependencyRow,
+    ModuleDeclarations,
+    detect_undeclared_dependencies,
+)
 from app.scanner.virtual_type_conflicts import VirtualTypeRow, detect_virtual_type_conflicts
 from app.scanner.webapi_conflicts import WebapiRouteRow, detect_webapi_route_conflicts
 from app.scanner.webapi_xml import parse_webapi_xml
@@ -680,6 +685,9 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     # Same reasoning again: needs every scanned module's extension_attributes
     # already committed, recomputes across the whole repo_root.
     await _detect_and_persist_extension_attribute_conflicts(session, root)
+    # Same reasoning again: needs every scanned module's php_classes and
+    # dependency declarations already committed, recomputes across the repo.
+    await _detect_and_persist_undeclared_dependencies(session, root)
 
     # Phase 16: module history. Runs last, after every conflict check above,
     # since a module's finding_counts aren't complete until cross-module
@@ -1022,6 +1030,46 @@ async def _detect_and_persist_extension_attribute_conflicts(session: AsyncSessio
     await _persist_conflict_findings(session, root, "extension_attribute_type_conflict", findings)
 
 
+async def _detect_and_persist_undeclared_dependencies(session: AsyncSession, root: Path) -> None:
+    class_rows = (
+        await session.execute(
+            select(
+                PhpClass.module_id,
+                PhpClass.fqcn,
+                PhpClass.file_path,
+                PhpClass.start_line,
+                PhpClass.constructor_dependencies,
+            )
+            .join(Module, Module.id == PhpClass.module_id)
+            .where(Module.repo_root == str(root))
+        )
+    ).all()
+    module_rows = (
+        await session.execute(
+            select(Module.id, Module.name, Module.composer_name, Module.composer_declared_packages).where(
+                Module.repo_root == str(root)
+            )
+        )
+    ).all()
+    sequence_rows = (
+        await session.execute(
+            select(ModuleDependency.module_id, ModuleDependency.depends_on_name)
+            .join(Module, Module.id == ModuleDependency.module_id)
+            .where(Module.repo_root == str(root))
+        )
+    ).all()
+    sequences: dict[int, set[str]] = defaultdict(set)
+    for module_id, depends_on_name in sequence_rows:
+        sequences[module_id].add(depends_on_name)
+    modules = {
+        module_id: ModuleDeclarations(name, composer_name, declared, sequences[module_id])
+        for module_id, name, composer_name, declared in module_rows
+    }
+
+    findings = detect_undeclared_dependencies([ClassDependencyRow(*row) for row in class_rows], modules)
+    await _persist_conflict_findings(session, root, "undeclared_dependency", findings)
+
+
 async def _detect_and_persist_menu_item_id_conflicts(session: AsyncSession, root: Path) -> None:
     menu_item_rows = (
         await session.execute(
@@ -1263,6 +1311,9 @@ async def _persist_module(
     module.composer_scripts = pm.composer.scripts if pm.composer else []
     module.composer_autoload_psr4 = pm.composer.autoload_psr4 if pm.composer else {}
     module.composer_allow_plugins = pm.composer.allow_plugins if pm.composer else {}
+    # None (not []) without a composer.json: the undeclared-dependency check
+    # then knows the module can only declare dependencies in module.xml.
+    module.composer_declared_packages = pm.composer.declared_packages if pm.composer else None
     module.has_readme = has_readme(pm.discovered.root)
     module.has_tests = has_tests(pm.discovered.root)
     module.enabled = enabled
@@ -1421,6 +1472,7 @@ async def _persist_module(
             is_plugin=is_plugin,
             is_observer=is_observer,
             role_signals=role_signals,
+            constructor_dependencies=entry.constructor_dependencies,
         )
         session.add(php_class)
 

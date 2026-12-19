@@ -18,6 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import ARRAY as PG_ARRAY
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -65,6 +66,9 @@ class Module(Base):
     composer_scripts: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     composer_autoload_psr4: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     composer_allow_plugins: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Package names under composer.json's "require" and "suggest" -- see
+    # ComposerResult.declared_packages.
+    composer_declared_packages: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     enabled: Mapped[bool | None] = mapped_column(Boolean)
     last_scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -187,7 +191,10 @@ class ModuleDependency(Base):
 
 class PhpClass(Base):
     __tablename__ = "php_classes"
-    __table_args__ = (UniqueConstraint("module_id", "fqcn", name="uq_php_classes_module_fqcn"),)
+    __table_args__ = (
+        UniqueConstraint("module_id", "fqcn", name="uq_php_classes_module_fqcn"),
+        Index("ix_php_classes_constructor_dependencies", "constructor_dependencies", postgresql_using="gin"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"))
@@ -203,6 +210,10 @@ class PhpClass(Base):
     is_plugin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_observer: Mapped[bool] = mapped_column(Boolean, default=False)
     role_signals: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # Full class names typed on __construct's parameters (PhpClassEntry.constructor_dependencies).
+    # The Postgres ARRAY (not the generic one above) for its && overlap
+    # operator, which app/search/code_dependencies.py filters on via the GIN index.
+    constructor_dependencies: Mapped[list[str]] = mapped_column(PG_ARRAY(Text), server_default="{}")
 
     module: Mapped[Module] = relationship(back_populates="php_classes")
     methods: Mapped[list["PhpClassMethod"]] = relationship(
@@ -565,7 +576,7 @@ class ModuleQualityFinding(Base):
             "'indexer_id_conflict','view_id_conflict','route_id_conflict','frontname_conflict',"
             "'virtual_type_conflict','widget_id_conflict','menu_item_id_conflict','cache_type_conflict',"
             "'email_template_id_conflict','layout_removed_element_used','layout_move_conflict',"
-            "'extension_attribute_type_conflict')",
+            "'extension_attribute_type_conflict','undeclared_dependency')",
             name="ck_module_quality_findings_check_type",
         ),
         CheckConstraint(

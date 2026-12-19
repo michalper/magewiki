@@ -211,3 +211,100 @@ def test_entry_to_dict_and_back_round_trips_a_parsed_class(tmp_path: Path):
     round_tripped = entry_from_dict(entry_to_dict(entry))
 
     assert round_tripped == entry
+
+
+def _constructor_dependencies(source: str) -> dict[str, list[str]]:
+    return {e.fqcn: e.constructor_dependencies for e in parse_php_source(source.encode(), "X.php")}
+
+
+def test_constructor_dependencies_resolve_through_use_imports_and_the_namespace():
+    deps = _constructor_dependencies(
+        "<?php\n"
+        "namespace Vendor\\Mod;\n"
+        "use Magento\\Sales\\Api\\OrderRepositoryInterface;\n"
+        "use Magento\\Catalog\\Model\\Product as CatalogProduct;\n"
+        "use Magento\\Customer\\Api\\{CustomerRepositoryInterface, Data\\CustomerInterface as Cust};\n"
+        "use Magento\\Store;\n"
+        "use function strlen;\n"
+        "use const PHP_EOL;\n"
+        "use function Magento\\Helpers\\{format, Thing};\n"
+        "use Magento\\Other\\{function helper, Thing};\n"
+        "class A {\n"
+        "    use SomeTrait;\n"
+        "    public function __construct(\n"
+        "        private readonly OrderRepositoryInterface $orders,\n"
+        "        ?CatalogProduct $product,\n"
+        "        Cust|\\Foo\\Bar|null $customer,\n"
+        "        int $count,\n"
+        "        Helper\\Data $helper,\n"
+        "        self $same,\n"
+        "        CustomerRepositoryInterface $customers,\n"
+        "        Store\\Model\\StoreManagerInterface $stores,\n"
+        "        Thing $thing,\n"
+        "        OrderRepositoryInterface $again,\n"
+        "        array $data = []\n"
+        "    ) {}\n"
+        "}\n"
+    )
+    assert deps == {
+        "Vendor\\Mod\\A": [
+            "Magento\\Sales\\Api\\OrderRepositoryInterface",
+            "Magento\\Catalog\\Model\\Product",
+            "Magento\\Customer\\Api\\Data\\CustomerInterface",
+            "Foo\\Bar",
+            "Vendor\\Mod\\Helper\\Data",
+            "Magento\\Customer\\Api\\CustomerRepositoryInterface",
+            "Magento\\Store\\Model\\StoreManagerInterface",
+            "Magento\\Other\\Thing",
+        ]
+    }
+
+
+def test_constructor_dependencies_are_empty_without_a_constructor_or_typed_parameters():
+    deps = _constructor_dependencies(
+        "<?php\n"
+        "namespace Vendor\\Mod;\n"
+        "class NoConstructor { public function execute(Foo $foo) {} }\n"
+        "class Untyped { public function __construct($a, string $b, static|parent|null $c) {} }\n"
+        "interface Contract { public function get(); }\n"
+    )
+    assert deps == {"Vendor\\Mod\\NoConstructor": [], "Vendor\\Mod\\Untyped": [], "Vendor\\Mod\\Contract": []}
+
+
+def test_constructor_dependencies_follow_each_namespace_blocks_own_imports():
+    deps = _constructor_dependencies(
+        "<?php\n"
+        "namespace First { use X\\Foo; class A { public function __construct(Foo $f) {} } }\n"
+        "namespace Second { class B { public function __construct(Foo $f) {} } }\n"
+    )
+    assert deps == {"First\\A": ["X\\Foo"], "Second\\B": ["Second\\Foo"]}
+
+
+def test_constructor_dependencies_in_a_file_without_a_namespace():
+    deps = _constructor_dependencies(
+        "<?php\nuse Lib\\Logger;\nclass Plain { public function __construct(Logger $l, Local $x) {} }\n"
+    )
+    assert deps == {"Plain": ["Lib\\Logger", "Local"]}
+
+
+def test_constructor_dependencies_semicolon_namespace_resets_imports():
+    deps = _constructor_dependencies(
+        "<?php\n"
+        "namespace First;\nuse X\\Foo;\nclass A { public function __construct(Foo $f) {} }\n"
+        "namespace Second;\nclass B { public function __construct(Foo $f) {} }\n"
+    )
+    assert deps == {"First\\A": ["X\\Foo"], "Second\\B": ["Second\\Foo"]}
+
+
+def test_constructor_dependencies_round_trip_through_the_cache_dict():
+    [entry] = parse_php_source(
+        b"<?php\nnamespace V;\nclass A { public function __construct(\\X\\Y $y) {} }\n", "A.php"
+    )
+    assert entry_from_dict(entry_to_dict(entry)).constructor_dependencies == ["X\\Y"]
+
+
+def test_entry_from_dict_defaults_constructor_dependencies_for_an_old_cache_entry():
+    [entry] = parse_php_source(b"<?php\nnamespace V;\nclass A {}\n", "A.php")
+    data = entry_to_dict(entry)
+    del data["constructor_dependencies"]
+    assert entry_from_dict(data).constructor_dependencies == []

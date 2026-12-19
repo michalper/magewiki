@@ -99,9 +99,10 @@ def test_collect_sources_find_by_class_covers_every_result_key():
         "overridden_by": [{"module_id": 2, "module_name": "B"}],
         "plugins_targeting_it": [{"module_id": 3, "module_name": "C"}],
         "is_a_plugin_for": [{"module_id": 4, "module_name": "D"}],
+        "injected_by": [{"module_id": 5, "module_name": "E"}],
     }
     _collect_sources("find_by_class", {}, result, sources)
-    assert {k[0] for k in sources} == {1, 2, 3, 4}
+    assert {k[0] for k in sources} == {1, 2, 3, 4, 5}
 
 
 def test_collect_sources_recommend_module_cleanup_covers_both_lists():
@@ -142,9 +143,10 @@ def test_collect_sources_get_removal_impact_covers_target_and_impacted():
         "impacted_modules": [
             {"module_id": 2, "module_name": "Vendor_Dependent", "hop": 1, "relation": "sequence"}
         ],
+        "direct_code_dependents": [{"module_id": 3, "module_name": "Vendor_CodeUser"}],
     }
     _collect_sources("get_removal_impact", {}, result, sources)
-    assert {k[0] for k in sources} == {1, 2}
+    assert {k[0] for k in sources} == {1, 2, 3}
 
 
 def test_collect_sources_get_removal_impact_not_found():

@@ -25,6 +25,7 @@ def parse_composer_json(path: Path) -> ComposerResult | None:
 
     require = raw.get("require") if isinstance(raw.get("require"), dict) else {}
     require_dev = raw.get("require-dev") if isinstance(raw.get("require-dev"), dict) else {}
+    suggest = raw.get("suggest") if isinstance(raw.get("suggest"), dict) else {}
     autoload = raw.get("autoload") if isinstance(raw.get("autoload"), dict) else {}
     config = raw.get("config") if isinstance(raw.get("config"), dict) else {}
 
@@ -48,6 +49,7 @@ def parse_composer_json(path: Path) -> ComposerResult | None:
         scripts=_script_names(raw.get("scripts")),
         autoload_psr4=_autoload_psr4(autoload.get("psr-4")),
         allow_plugins=_allow_plugins(config.get("allow-plugins")),
+        declared_packages=sorted({name for name in (*require, *suggest) if "/" in name}),
     )
 
 

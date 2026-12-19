@@ -202,6 +202,7 @@ describe("StatsPage", () => {
           circular_dependency: 1,
           license_risk: 1,
           phpunit_failure: 3,
+          undeclared_dependency: 2,
         },
       }),
     ]);
@@ -233,6 +234,11 @@ describe("StatsPage", () => {
       "href",
       "/modules?finding=plugin_conflict,composer_conflict,webapi_route_conflict,db_schema_conflict,circular_dependency,preference_conflict,cron_job_conflict,graphql_field_conflict,acl_resource_conflict,indexer_id_conflict,view_id_conflict,missing_acl,route_id_conflict,frontname_conflict,virtual_type_conflict,widget_id_conflict,menu_item_id_conflict,cache_type_conflict,email_template_id_conflict,layout_removed_element_used,layout_move_conflict,extension_attribute_type_conflict",
     );
+
+    // Composer issues: composer_completeness 1 + undeclared_dependency 2 = 3
+    const composerTile = screen.getByText("Composer issues").closest("a")!;
+    expect(composerTile).toHaveTextContent("3");
+    expect(composerTile).toHaveAttribute("href", "/modules?finding=composer_completeness,undeclared_dependency");
 
     // License risks: 1
     const licenseTile = screen.getByText("License risks").closest("a")!;

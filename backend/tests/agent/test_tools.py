@@ -485,8 +485,46 @@ async def test_get_removal_impact_tool_returns_a_real_dependent(db_session):
         {"module_id": dependent.id, "module_name": dependent.name, "hop": 1, "relation": "depends_on"}
     ]
     assert result["truncated"] is False
+    assert result["direct_code_dependents"] == []
 
     await db_session.execute(delete(Module).where(Module.id.in_([target.id, dependent.id])))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_get_removal_impact_tool_lists_direct_code_dependents(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    target = await _make_bare_module(db_session, suffix, name=f"CodeTarget_{suffix}")
+    user = await _make_bare_module(db_session, f"{suffix}-usr", name=f"CodeUser_{suffix}")
+    db_session.add_all(
+        [
+            PhpClass(module_id=target.id, fqcn=f"T{suffix}\\Order", class_name="Order", kind="class", file_path="Order.php"),
+            PhpClass(
+                module_id=user.id,
+                fqcn=f"U{suffix}\\Consumer",
+                class_name="Consumer",
+                kind="class",
+                file_path="Model/Consumer.php",
+                constructor_dependencies=[f"T{suffix}\\OrderFactory"],
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    result = await get_removal_impact(db_session, module_id=target.id)
+
+    assert result["impacted_modules"] == []
+    assert result["direct_code_dependents"] == [
+        {
+            "module_id": user.id,
+            "module_name": user.name,
+            "example_class": f"U{suffix}\\Consumer",
+            "example_file": "Model/Consumer.php",
+            "uses_class": f"T{suffix}\\OrderFactory",
+        }
+    ]
+
+    await db_session.execute(delete(Module).where(Module.id.in_([target.id, user.id])))
     await db_session.commit()
 
 
@@ -788,6 +826,52 @@ async def test_find_by_class_caps_a_broad_match_instead_of_returning_everything(
     assert result["overridden_by_truncated"] is False
     assert result["plugins_targeting_it_truncated"] is False
     assert result["is_a_plugin_for_truncated"] is False
+    assert result["injected_by_truncated"] is False
+
+    await db_session.execute(delete(Module).where(Module.id == module.id))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_find_by_class_lists_classes_that_inject_it(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_bare_module(db_session, suffix)
+    target = f"Vendor\\Target{suffix}\\Api\\OrderRepositoryInterface"
+    for i in range(_IDENTIFIER_MATCH_LIMIT + 1):
+        db_session.add(
+            PhpClass(
+                module_id=module.id,
+                fqcn=f"Vendor\\User{suffix}\\Consumer{i:03d}",
+                class_name=f"Consumer{i:03d}",
+                kind="class",
+                file_path=f"Model/Consumer{i:03d}.php",
+                constructor_dependencies=["Magento\\Framework\\Registry", target if i % 2 else target + "Factory"],
+            )
+        )
+    db_session.add(
+        PhpClass(
+            module_id=module.id,
+            fqcn=f"Vendor\\User{suffix}\\Unrelated",
+            class_name="Unrelated",
+            kind="class",
+            file_path="Model/Unrelated.php",
+            constructor_dependencies=["Magento\\Framework\\Registry"],
+        )
+    )
+    await db_session.commit()
+
+    result = await find_by_class(db_session, identifier=f"target{suffix}\\Api\\OrderRepository")
+
+    assert len(result["injected_by"]) == _IDENTIFIER_MATCH_LIMIT
+    assert result["injected_by_truncated"] is True
+    assert result["injected_by"][0] == {
+        "module_id": module.id,
+        "module_name": module.name,
+        "fqcn": f"Vendor\\User{suffix}\\Consumer000",
+        "file_path": "Model/Consumer000.php",
+        "injects": [target + "Factory"],
+    }
+    assert result["injected_by"][1]["injects"] == [target]
 
     await db_session.execute(delete(Module).where(Module.id == module.id))
     await db_session.commit()

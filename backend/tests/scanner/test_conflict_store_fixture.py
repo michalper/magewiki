@@ -15,7 +15,8 @@ license_risk, magento_php_incompatible, and -- verified separately against
 the real php-analyzer sidecar, not provable at this layer -- the five
 static-analysis checks); Vendor_PhpunitSample carries a real, deliberately
 failing PHPUnit run (phpunit_failure), also only provable against the real
-sidecar.
+sidecar. Vendor_UndeclaredDep injects a ConflictA class without declaring
+ConflictA (undeclared_dependency, Phase 34).
 """
 from pathlib import Path
 
@@ -174,3 +175,13 @@ async def test_conflict_store_fixture_triggers_every_fleet_wide_check(db_session
     }
     for expected in ("hardcoded_secret", "deprecated_annotation", "license_risk", "magento_php_incompatible"):
         assert expected in check_types_c, f"Vendor_QualityChecks missing: {expected}"
+
+    # Phase 34: only the module that really leaves a dependency undeclared.
+    undeclared = (
+        await db_session.execute(
+            select(Module.name, ModuleQualityFinding.file_path)
+            .join(ModuleQualityFinding, ModuleQualityFinding.module_id == Module.id)
+            .where(Module.repo_root == repo_root, ModuleQualityFinding.check_type == "undeclared_dependency")
+        )
+    ).all()
+    assert [tuple(row) for row in undeclared] == [("Vendor_UndeclaredDep", "Model/SaveHandler.php")]
