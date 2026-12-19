@@ -44,8 +44,9 @@ async def fetch_many_with_cache(
     way to touch one shared AsyncSession from a batch of keys, (2) concurrent
     fetches for the cache misses, now off the session entirely (fetch_one must
     not itself touch `session`), (3) sequential cache writes for what was just
-    fetched (a miss that still comes back None — a 404 or HTTP error — isn't
-    cached, only a real response is). Shared by every Packagist-backed check
+    fetched (a miss that still comes back None — an HTTP error — isn't
+    cached, only a real response is; a fetch_one may turn a 404 into an empty
+    response to have it cached). Shared by every Packagist-backed check
     (security advisories, abandoned/outdated) so this caching/concurrency
     shape lives in one place instead of being copy-pasted per check.
     """
