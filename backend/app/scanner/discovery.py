@@ -123,7 +123,11 @@ def walk_module_source_files(module_root: Path) -> list[Path]:
     """
     source_files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(module_root, topdown=True):
-        dirnames[:] = [d for d in dirnames if d not in (_PRUNE_ALWAYS | {"vendor"})]
+        # Hidden directories (.git, .idea, .claude/worktrees/...) are tooling,
+        # never module code -- and an agent worktree is a full copy of the
+        # module, so reading it duplicated every class and sent every copy to
+        # the LLM for analysis.
+        dirnames[:] = [d for d in dirnames if d not in (_PRUNE_ALWAYS | {"vendor"}) and not d.startswith(".")]
         for filename in filenames:
             if filename.endswith(_SOURCE_FILE_SUFFIXES):
                 candidate = Path(dirpath) / filename

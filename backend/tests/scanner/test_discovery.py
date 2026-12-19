@@ -45,6 +45,22 @@ def test_walk_module_source_files_also_finds_phtml_templates(tmp_path: Path):
     assert template in files
 
 
+def test_walk_module_source_files_skips_hidden_directories(tmp_path: Path):
+    """A module checked out by a developer can carry tool directories such as
+    .claude/worktrees/<agent>/ -- full copies of the module itself. Reading them
+    duplicated every class (the module then failed to save on the unique
+    module+FQCN constraint) and sent every copy to the LLM for analysis.
+    """
+    (tmp_path / "Model").mkdir()
+    real = tmp_path / "Model" / "Thing.php"
+    real.write_text("<?php class Thing {}", encoding="utf-8")
+    for hidden in (".claude/worktrees/agent-1/Model", ".idea"):
+        (tmp_path / hidden).mkdir(parents=True)
+        (tmp_path / hidden / "Thing.php").write_text("<?php class Thing {}", encoding="utf-8")
+
+    assert walk_module_source_files(tmp_path) == [real]
+
+
 def test_find_modules_discovers_a_module_via_a_composer_path_repository(
     tmp_path: Path, demo_module_path: Path
 ):
