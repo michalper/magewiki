@@ -13,6 +13,11 @@ permissions:
 jobs:
   fuzzing:
     runs-on: ubuntu-latest
+    # upload-sarif needs to write to code scanning; the workflow-level
+    # default above is read-only, same as ci.yml/codeql.yml grant per job.
+    permissions:
+      contents: read
+      security-events: write
     # Backstop against GitHub's own 6-hour default job ceiling silently
     # eating runner-minutes if ClusterFuzzLite's build or fuzz step ever
     # wedges -- 300s fuzz-seconds plus a normal build is minutes, not hours.

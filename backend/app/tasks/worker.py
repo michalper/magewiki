@@ -4,6 +4,7 @@ from arq import cron
 from arq.connections import RedisSettings
 from arq.cron import CronJob
 from arq.typing import WorkerCoroutine
+from arq.worker import Function, func
 
 from app.config import settings
 from app.tasks.jobs import (
@@ -22,7 +23,19 @@ class WorkerSettings:
     # arq reads these as plain class attributes, never instantiates this class with
     # per-instance state — ClassVar documents that's intentional, not the mutable-
     # default-argument footgun RUF012 otherwise exists to catch.
-    functions: ClassVar[list[WorkerCoroutine]] = [analyze_file, synthesize_module, embed_chunks, scan_repository_job]
+    # keep_result=0 on the pipeline jobs: arq refuses to enqueue a job id while
+    # its result is retained (an hour by default), and resume-failed /
+    # resume-budget, or a rescan of a file reverted to earlier content, reuse
+    # the same ids, so they silently did nothing. Nothing reads these results;
+    # a still-queued or running job is deduplicated either way.
+    # scan_repository_job keeps the default: the webhook relies on the retained
+    # result to debounce repeated triggers for the same path.
+    functions: ClassVar[list[WorkerCoroutine | Function]] = [
+        func(analyze_file, keep_result=0),
+        func(synthesize_module, keep_result=0),
+        func(embed_chunks, keep_result=0),
+        scan_repository_job,
+    ]
     cron_jobs: ClassVar[list[CronJob]] = [
         cron(nightly_scan_all, hour=3, minute=0),
         cron(refresh_magento_release_cache, hour=2, minute=30),

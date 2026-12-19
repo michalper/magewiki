@@ -32,6 +32,7 @@ from app.analyzer.prompts import (
 )
 from app.analyzer.schemas import ModuleDoc
 from app.analyzer.tags import derive_parser_tags, filter_tags, merge_tags
+from app.cli import resume_modules
 from app.config import settings
 from app.db import async_session_factory
 from app.models import (
@@ -78,6 +79,7 @@ _EMBED_BATCH_SIZE = 64
 # repo_root, so this doesn't starve the pool for every other concurrent
 # request/job while a large fleet's nightly scan is running.
 _NIGHTLY_SCAN_CONCURRENCY = 5
+_MAX_NIGHTLY_RETRIES = 3
 
 
 @asynccontextmanager
@@ -464,6 +466,23 @@ async def nightly_scan_all(ctx: dict[str, Any]) -> None:
                 logger.exception("nightly_scan_all: scan failed for %s", repo_root)
 
     await asyncio.gather(*(_scan_one(repo_root) for repo_root in repo_roots))
+
+    # A module that failed (an LLM timeout, a provider outage) used to stay
+    # failed until someone ran resume-failed by hand. Retry it here, but only
+    # while it has failed fewer than _MAX_NIGHTLY_RETRIES times in a row
+    # (retry_count resets on success), so a permanent problem such as a bad API
+    # key doesn't trigger billed calls every night forever.
+    try:
+        async with async_session_factory() as session:
+            failed = (
+                await session.scalars(
+                    select(Module).where(Module.state == "failed", Module.retry_count < _MAX_NIGHTLY_RETRIES)
+                )
+            ).all()
+            if failed:
+                await resume_modules(failed, session)
+    except Exception:
+        logger.exception("nightly_scan_all: retrying failed modules failed")
 
 
 async def refresh_magento_release_cache(ctx: dict[str, Any]) -> None:
