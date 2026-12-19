@@ -1,6 +1,6 @@
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tree_sitter import Node
 
@@ -25,35 +25,117 @@ def _namespace_name(namespace_def: Node, source: bytes) -> str | None:
     return node_text(name_node, source) if name_node is not None else None
 
 
-def _collect_namespaced_declarations(root: Node, source: bytes) -> list[tuple[Node, str | None]]:
-    """Pair each class/interface/trait declaration with the namespace actually
-    in effect for it, in document order. A single file-wide namespace would be
-    wrong for a file with more than one `namespace X { ... }` block (each
-    braced block's namespace applies only within it) or the semicolon style
-    (`namespace X;` applies to every following sibling up to the next
-    namespace_definition, not to the whole file).
+def _add_use_declaration(decl: Node, source: bytes, uses: dict[str, str]) -> None:
+    """Record one `use` statement's class imports into `uses` (alias -> full
+    name): plain `use A\\B;`, aliased `use A\\B as C;` and grouped
+    `use A\\{B, C\\D as E};`. `use function`/`use const` import functions and
+    constants, not classes, so they are skipped.
     """
-    results: list[tuple[Node, str | None]] = []
+    if any(c.type in ("function", "const") for c in decl.children):
+        return
+    group = next((c for c in decl.children if c.type == "namespace_use_group"), None)
+    if group is not None:
+        prefix_node = next(c for c in decl.children if c.type == "namespace_name")
+        prefix = node_text(prefix_node, source) + "\\"
+        clauses = [c for c in group.children if c.type == "namespace_use_clause"]
+    else:
+        prefix = ""
+        clauses = [c for c in decl.children if c.type == "namespace_use_clause"]
+    for clause in clauses:
+        if any(c.type in ("function", "const") for c in clause.children):
+            continue
+        names = [c for c in clause.children if c.type in ("qualified_name", "name")]
+        full = prefix + node_text(names[0], source).lstrip("\\")
+        alias = node_text(names[1], source) if len(names) > 1 else full.rsplit("\\", 1)[-1]
+        uses[alias] = full
 
-    def walk(nodes: list[Node], current_ns: str | None) -> None:
+
+def _collect_namespaced_declarations(
+    root: Node, source: bytes
+) -> list[tuple[Node, str | None, dict[str, str]]]:
+    """Pair each class/interface/trait declaration with the namespace actually
+    in effect for it, and the `use` imports seen so far in that namespace, in
+    document order. A single file-wide namespace would be wrong for a file
+    with more than one `namespace X { ... }` block (each braced block's
+    namespace applies only within it) or the semicolon style (`namespace X;`
+    applies to every following sibling up to the next namespace_definition,
+    not to the whole file). Imports follow the same scoping.
+    """
+    results: list[tuple[Node, str | None, dict[str, str]]] = []
+
+    def walk(nodes: list[Node], current_ns: str | None, current_uses: dict[str, str]) -> None:
         ns = current_ns
+        uses = current_uses
         for node in nodes:
             if node.type == "namespace_definition":
                 name = _namespace_name(node, source)
                 body = node.child_by_field_name("body")
                 if body is not None:
                     # Braced: scoped to this block only, siblings after it keep `ns`.
-                    walk(list(body.children), name)
+                    walk(list(body.children), name, {})
                 else:
                     # Semicolon style: applies to subsequent siblings.
                     ns = name
+                    uses = {}
+                continue
+            if node.type == "namespace_use_declaration":
+                _add_use_declaration(node, source, uses)
                 continue
             if node.type in _DECLARATION_TYPES:
-                results.append((node, ns))
-            walk(list(node.children), ns)
+                results.append((node, ns, uses))
+            walk(list(node.children), ns, uses)
 
-    walk(list(root.children), None)
+    walk(list(root.children), None, {})
     return results
+
+
+_NOT_A_CLASS = {"self", "static", "parent"}
+
+
+def _resolve_class_name(name: str, namespace: str | None, uses: dict[str, str]) -> str:
+    """PHP's own name resolution for a class name written in code: a leading
+    backslash is already absolute; otherwise the first segment is looked up in
+    the file's `use` imports; otherwise it is relative to the current namespace.
+    """
+    if name.startswith("\\"):
+        return name[1:]
+    first, _, rest = name.partition("\\")
+    if first in uses:
+        return uses[first] + ("\\" + rest if rest else "")
+    return f"{namespace}\\{name}" if namespace else name
+
+
+def _extract_constructor_dependencies(
+    class_body: Node, source: bytes, namespace: str | None, uses: dict[str, str]
+) -> list[str]:
+    """Every class/interface named in __construct's parameter types, resolved to
+    its full name, in parameter order without duplicates. Covers nullable
+    (`?Foo`), union (`Foo|Bar|null`) and promoted (`private Foo $foo`)
+    parameters; primitive types are separate node types and never collected.
+    """
+    # tree-sitter-php always gives a method_declaration its "name" and
+    # "parameters" children (a method missing either becomes an ERROR node --
+    # see _extract_methods), so the casts only narrow the stubs' Optional.
+    constructor = next(
+        (
+            m
+            for m in class_body.children
+            if m.type == "method_declaration"
+            and node_text(cast(Node, m.child_by_field_name("name")), source) == "__construct"
+        ),
+        None,
+    )
+    if constructor is None:
+        return []
+    dependencies: list[str] = []
+    for named_type in find_all(cast(Node, constructor.child_by_field_name("parameters")), {"named_type"}):
+        name = node_text(named_type, source)
+        if name.lower() in _NOT_A_CLASS:
+            continue
+        resolved = _resolve_class_name(name, namespace, uses)
+        if resolved not in dependencies:
+            dependencies.append(resolved)
+    return dependencies
 
 
 def _string_literal_value(node: Node, source: bytes) -> str | None:
@@ -115,7 +197,7 @@ def parse_php_source(source: bytes, relative_file_path: str) -> list[PhpClassEnt
     tree = parse_php(source)
 
     entries: list[PhpClassEntry] = []
-    for decl, namespace in _collect_namespaced_declarations(tree.root_node, source):
+    for decl, namespace, uses in _collect_namespaced_declarations(tree.root_node, source):
         name_node = decl.child_by_field_name("name")
         if name_node is None:  # pragma: no cover - defensive; same verified non-case as _extract_methods
             # above — a malformed/anonymous class/interface/trait declaration either becomes a
@@ -136,6 +218,9 @@ def parse_php_source(source: bytes, relative_file_path: str) -> list[PhpClassEnt
         body = decl.child_by_field_name("body")
         methods = _extract_methods(body, source) if body is not None else []
         consts = _extract_consts(body, source) if body is not None else {}
+        constructor_dependencies = (
+            _extract_constructor_dependencies(body, source, namespace, uses) if body is not None else []
+        )
         is_abstract = any(c.type == "abstract_modifier" for c in decl.children)
 
         entries.append(
@@ -152,6 +237,7 @@ def parse_php_source(source: bytes, relative_file_path: str) -> list[PhpClassEnt
                 methods=methods,
                 is_abstract=is_abstract,
                 consts=consts,
+                constructor_dependencies=constructor_dependencies,
             )
         )
 
@@ -216,4 +302,7 @@ def entry_from_dict(data: dict[str, Any]) -> PhpClassEntry:
         methods=[PhpMethodEntry(**m) for m in data["methods"]],
         is_abstract=data["is_abstract"],
         consts=data["consts"],
+        # Absent from entries cached before constructor dependencies were
+        # parsed (migration 0056 clears the cache, this keeps an old row safe).
+        constructor_dependencies=data.get("constructor_dependencies", []),
     )

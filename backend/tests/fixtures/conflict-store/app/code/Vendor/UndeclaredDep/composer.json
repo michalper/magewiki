@@ -1,0 +1,15 @@
+{
+    "name": "vendor/undeclared-dep",
+    "description": "e2e fixture module -- injects a Vendor_ConflictA class in a constructor without declaring Vendor_ConflictA in module.xml or composer.json, to trigger the undeclared_dependency check",
+    "type": "magento2-module",
+    "license": ["MIT"],
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "files": ["registration.php"],
+        "psr-4": {
+            "Vendor\\UndeclaredDep\\": ""
+        }
+    }
+}

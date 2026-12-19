@@ -106,6 +106,26 @@ test("Vendor_ConflictB shows every fleet-wide conflict badge but none of Conflic
   await expect(page.getByText("CVE")).toHaveCount(0);
 });
 
+test("Vendor_UndeclaredDep shows the undeclared-dependency badge, and the modules it uses don't", async ({
+  page,
+}) => {
+  test.skip(!(await hasSecondScanRoot()), "MAGEWIKI_SCAN_ROOT_2 not configured for this run");
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Vendor_UndeclaredDep");
+  await expect(page.getByText(/^1 of \d+ modules$/)).toBeVisible();
+  await expect(page.locator("table").getByText("1 undeclared-dep", { exact: true })).toBeVisible();
+
+  // ConflictA is the module being used, ConflictB is unrelated: neither
+  // leaves a dependency undeclared.
+  for (const name of ["Vendor_ConflictA", "Vendor_ConflictB"]) {
+    await page.getByLabel("Search modules").fill(name);
+    await expect(page.getByText(/^1 of \d+ modules$/)).toBeVisible();
+    await expect(page.locator("table").getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(page.locator("table").getByText(/undeclared-dep/)).toHaveCount(0);
+  }
+});
+
 test("the Stats page's Cross-module conflicts tile includes the seeded acl_resource_conflict", async ({
   page,
 }) => {

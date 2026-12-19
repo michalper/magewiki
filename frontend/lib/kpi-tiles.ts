@@ -40,10 +40,10 @@ export const KPI_TILES: {
   },
   {
     label: "Composer issues",
-    checkTypes: ["composer_completeness"],
+    checkTypes: ["composer_completeness", "undeclared_dependency"],
     accent: "warning",
     description:
-      "Problems with a module's own packaging metadata (Composer is Magento's package manager) — e.g. missing license info or test coverage declared incorrectly.",
+      "Problems with a module's own packaging metadata (Composer is Magento's package manager) — e.g. missing license info, test coverage declared incorrectly, or code using another module that the module never declares it needs, so installing it without that module breaks.",
   },
   {
     label: "Abandoned dependencies",

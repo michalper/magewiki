@@ -4773,6 +4773,28 @@ by code, so a later module silently replaces an earlier module's type; that is t
 code *or* the interface, so "everything added to orders" works with just "OrderInterface" (8 on core).
 Same not-hashed/not-in-prompt decision as Phase 32's layout files.
 
+**Phase 34: constructor dependencies, one hop only, plus an undeclared-dependency check
+(2026-12-19):** measured on the public Magento core first with a throwaway tree-sitter script:
+26,374 constructor parameters, 23,456 typed with a class, 54% of those defined in a scanned module
+(most of the rest is `Magento\Framework`, a library, not a module). That gives 827 distinct
+module→module links, 619 of them not in `module.xml` sequence; direct dependents grow a lot (Store
+41→97, Customer 18→51, Sales 14→29). **Not walked transitively**: fed into the transitive removal
+impact BFS, core turns into one big cycle and removing *any* module "breaks" all 190 modules in it,
+which answers nothing. So `get_removal_impact` returns them as a separate one-hop
+`direct_code_dependents` list, and the transitive walk stays on module.xml/di.xml edges only.
+Owner lookup is per `repo_root`; Magento's generated `XFactory`/`X\Proxy` map to `X`'s module, and a
+class name defined in 2+ modules is skipped as ambiguous rather than guessed. `undeclared_dependency`
+(warning, in the "Composer issues" tile): a module injects another module's class without declaring
+it in module.xml sequence, composer `require` *or composer `suggest`*. Suggest counts because core
+uses it for exactly this — AsynchronousOperations takes AdminNotification's MessageFactory and lists
+it under suggest; without suggest that would be core's single finding, with it core has 0. On the
+local store with public Magento plus Ordo_Automation, all 8 findings were on Ordo_Automation and real
+(e.g. it injects Magento_Catalog's product collection factory but declares Magento_Catalog nowhere).
+`php_parse_cache` is keyed by file content alone, so migration 0056 clears it once; the next scan
+re-parses with tree-sitter but no file hash changes, so no LLM re-analysis. The check step adds about
+0.3 s per scan on core; the one-hop lookup takes 0.3–1.2 s per chat call. di.xml object arguments and
+`ObjectManager::get()` calls are left out (a possible separate task).
+
 **Ordo fixture incident: empty local snapshot + stale `vendor/` + stale test pins (2026-11-28):**
 `backend/tests/test_real_ordo_fixture.py` had been failing locally — `MAGEWIKI_ORDO_FIXTURE_PATH`
 (`/Users/michalper/Projects/magento-ordo-test/vendor-src-sync`) turned out to be completely empty

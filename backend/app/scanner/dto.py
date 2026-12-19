@@ -57,6 +57,10 @@ class ComposerResult:
     scripts: list[str] = field(default_factory=list)
     autoload_psr4: dict[str, str] = field(default_factory=dict)  # namespace -> path
     allow_plugins: dict[str, bool] = field(default_factory=dict)  # package name -> allowed
+    # Every package named under "require" or "suggest" (suggest = an optional
+    # dependency the module only uses when the other package is installed).
+    # Used to tell a declared module dependency from an undeclared one.
+    declared_packages: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -282,6 +286,10 @@ class PhpClassEntry:
     # unresolvable without evaluating an expression, so it's left out rather
     # than guessed.
     consts: dict[str, str] = field(default_factory=dict)
+    # Fully-qualified class/interface names typed on __construct's parameters,
+    # resolved through the file's `use` imports and namespace. Builtins and
+    # self/static/parent are left out.
+    constructor_dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass

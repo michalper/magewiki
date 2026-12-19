@@ -111,7 +111,7 @@ def _collect_sources(
         for r in result.get("results", []):
             _add(r.get("module_id"), r.get("module_name"))
     elif tool_name == "find_by_class":
-        for key in ("defined_in", "overridden_by", "plugins_targeting_it", "is_a_plugin_for"):
+        for key in ("defined_in", "overridden_by", "plugins_targeting_it", "is_a_plugin_for", "injected_by"):
             for r in result.get(key, []):
                 _add(r.get("module_id"), r.get("module_name"))
     elif tool_name == "read_file":
@@ -145,8 +145,9 @@ def _collect_sources(
             _add(p.get("module_b_id"), p.get("module_b_name"))
     elif tool_name == "get_removal_impact" and result.get("found"):
         _add(result.get("module_id"), result.get("module_name"))
-        for r in result.get("impacted_modules", []):
-            _add(r.get("module_id"), r.get("module_name"))
+        for key in ("impacted_modules", "direct_code_dependents"):
+            for r in result.get(key, []):
+                _add(r.get("module_id"), r.get("module_name"))
 
 
 _ENUMERATION_PHRASES = (

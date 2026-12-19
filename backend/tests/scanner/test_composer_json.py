@@ -126,3 +126,22 @@ def test_parse_composer_json_allow_plugins_keeps_only_boolean_values(tmp_path: P
         "dealerdirect/phpcodesniffer-composer-installer": True,
         "some/plugin": False,
     }
+
+
+def test_parse_composer_json_declared_packages_cover_require_and_suggest(tmp_path: Path):
+    (tmp_path / "composer.json").write_text(
+        '{"require": {"php": ">=8.1", "ext-json": "*", "magento/module-sales": "*"},'
+        ' "require-dev": {"phpunit/phpunit": "*"},'
+        ' "suggest": {"magento/module-admin-notification": "for messages", "magento/module-sales": "dup"}}',
+        encoding="utf-8",
+    )
+    result = parse_composer_json(tmp_path / "composer.json")
+    assert result is not None
+    assert result.declared_packages == ["magento/module-admin-notification", "magento/module-sales"]
+
+
+def test_parse_composer_json_declared_packages_ignore_a_non_dict_suggest(tmp_path: Path):
+    (tmp_path / "composer.json").write_text('{"suggest": ["magento/module-sales"]}', encoding="utf-8")
+    result = parse_composer_json(tmp_path / "composer.json")
+    assert result is not None
+    assert result.declared_packages == []
