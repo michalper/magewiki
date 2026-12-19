@@ -130,6 +130,19 @@ def _collect_sources(
         for m in result.get("modules", []):
             for s in m.get("stores", []):
                 _add(s.get("module_id"), m.get("name"))
+    elif tool_name in (
+        "get_module_findings",
+        "find_similar_modules",
+        "get_module_history",
+        "get_module_dependency_graph",
+    ) and result.get("found"):
+        _add(args.get("module_id"), result.get("module_name") or result.get("center_label"))
+        for r in result.get("similar", []):
+            _add(r.get("module_id"), r.get("name"))
+    elif tool_name == "find_duplicate_module_pairs":
+        for p in result.get("pairs", []):
+            _add(p.get("module_a_id"), p.get("module_a_name"))
+            _add(p.get("module_b_id"), p.get("module_b_name"))
     elif tool_name == "get_removal_impact" and result.get("found"):
         _add(result.get("module_id"), result.get("module_name"))
         for r in result.get("impacted_modules", []):
@@ -212,7 +225,7 @@ async def run_agent(
         message = response.choices[0].message
         tool_calls = message.tool_calls
         if not tool_calls:
-            if not sources and not forced_retry_used:
+            if not tools_called and not forced_retry_used:
                 # The model answered without ever calling a tool, so the
                 # answer-only-from-tool-data contract can't actually be
                 # grounded — nudge it once rather than trusting the system

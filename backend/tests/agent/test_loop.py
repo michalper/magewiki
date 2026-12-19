@@ -795,3 +795,57 @@ def test_turn_cost_records_a_chat_metric_per_real_call(monkeypatch):
     assert cost == Decimal("0.0021")
     assert LLM_CALLS_TOTAL.labels(model, "chat")._value.get() == before_calls + 1
     assert LLM_CALL_COST_USD.labels(model, "chat")._sum.get() == pytest.approx(before_cost_sum + 0.0021)
+
+
+@pytest.mark.asyncio
+async def test_run_agent_does_not_nudge_after_a_tool_that_reports_no_sources_until_now(db_session, monkeypatch):
+    """find_duplicate_module_pairs (and the other module-level tools) were not
+    turned into sources, and the "no tool called" nudge tested for empty
+    sources rather than for no tool calls, so a real tool call still triggered
+    an extra billed round telling the model it had called nothing."""
+    suffix = uuid.uuid4().hex[:8]
+    module_a = await _make_module(db_session, f"{suffix}a")
+    module_b = await _make_module(db_session, f"{suffix}b")
+
+    async def _never_exceeded(session):
+        return False
+
+    monkeypatch.setattr(loop_module, "is_budget_exceeded", _never_exceeded)
+
+    async def fake_pairs(session, **kwargs):
+        return {
+            "pairs": [
+                {
+                    "module_a_id": module_a.id,
+                    "module_a_name": module_a.name,
+                    "module_b_id": module_b.id,
+                    "module_b_name": module_b.name,
+                    "similarity": 0.9,
+                }
+            ]
+        }
+
+    monkeypatch.setitem(loop_module.TOOL_FUNCTIONS, "find_duplicate_module_pairs", fake_pairs)
+
+    calls = []
+
+    async def fake_acompletion(**kwargs):
+        calls.append(kwargs)
+        if kwargs.get("stream"):
+            return _fake_stream(["ok"])
+        if len([c for c in calls if not c.get("stream")]) == 1:
+            return _tool_call_response("find_duplicate_module_pairs", {})
+        return _direct_answer_response()
+
+    monkeypatch.setattr(loop_module.litellm, "acompletion", fake_acompletion)
+
+    events = [
+        e async for e in run_agent(db_session, [{"role": "user", "content": "which modules look like duplicates?"}], "dev")
+    ]
+
+    assert len([c for c in calls if not c.get("stream")]) == 2
+    sources_event = next(e for e in events if e["event"] == "sources")
+    assert {s["module_id"] for s in sources_event["sources"]} == {module_a.id, module_b.id}
+
+    await db_session.execute(delete(Module).where(Module.id.in_([module_a.id, module_b.id])))
+    await db_session.commit()

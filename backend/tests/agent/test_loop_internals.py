@@ -130,3 +130,36 @@ def test_collect_sources_unknown_tool_name_is_a_no_op():
     sources: dict[tuple, Source] = {}
     _collect_sources("some_future_tool", {}, {"anything": True}, sources)
     assert sources == {}
+
+
+def test_collect_sources_module_level_tools_cite_the_module():
+    for tool in ("get_module_findings", "get_module_history"):
+        sources: dict = {}
+        _collect_sources(tool, {"module_id": 7}, {"found": True, "module_name": "Vendor_G"}, sources)
+        assert sources[(7, None)].module_name == "Vendor_G"
+
+
+def test_collect_sources_dependency_graph_uses_the_center_label():
+    sources: dict = {}
+    _collect_sources("get_module_dependency_graph", {"module_id": 8}, {"found": True, "center_label": "Vendor_H"}, sources)
+    assert sources[(8, None)].module_name == "Vendor_H"
+
+
+def test_collect_sources_find_similar_modules_cites_the_module_and_each_match():
+    sources: dict = {}
+    result = {"found": True, "module_name": "Vendor_I", "similar": [{"module_id": 10, "name": "Vendor_J"}]}
+    _collect_sources("find_similar_modules", {"module_id": 9}, result, sources)
+    assert set(sources) == {(9, None), (10, None)}
+
+
+def test_collect_sources_module_level_tool_not_found():
+    sources: dict = {}
+    _collect_sources("get_module_findings", {"module_id": 7}, {"found": False}, sources)
+    assert sources == {}
+
+
+def test_collect_sources_find_duplicate_module_pairs():
+    sources: dict = {}
+    pair = {"module_a_id": 11, "module_a_name": "Vendor_K", "module_b_id": 12, "module_b_name": "Vendor_L"}
+    _collect_sources("find_duplicate_module_pairs", {}, {"pairs": [pair]}, sources)
+    assert set(sources) == {(11, None), (12, None)}
