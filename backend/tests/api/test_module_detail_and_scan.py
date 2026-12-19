@@ -13,6 +13,7 @@ from app.models import (
     ModuleCacheType,
     ModuleDocument,
     ModuleIndexer,
+    ModuleLayoutOp,
     ModuleMenuItem,
     ModuleMview,
     ModuleRoute,
@@ -160,6 +161,62 @@ async def test_get_module_includes_the_phase_19_20_22_23_25_fact_types(db_sessio
     assert detail["widgets"] == [{"widget_id": "vendor_module_widget", "class_name": "Vendor\\Module\\Widget"}]
     assert detail["menu_items"] == [{"menu_item_id": "vendor_module_menu", "title": "Sample Menu"}]
     assert detail["cache_types"] == [{"cache_type_id": "vendor_module_cache", "instance": "Vendor\\Module\\Cache"}]
+
+
+@pytest.mark.asyncio
+async def test_get_module_includes_layout_handle_counts_and_layout_changes(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, suffix)
+
+    def op(area: str, handle: str, kind: str, element: str, target: str | None, line: int) -> ModuleLayoutOp:
+        return ModuleLayoutOp(
+            module_id=module.id,
+            area=area,
+            handle=handle,
+            op=kind,
+            element_name=element,
+            target=target,
+            file_path=f"view/{area}/layout/{handle}.xml",
+            line=line,
+        )
+
+    db_session.add_all(
+        [
+            op("frontend", "default", "declare_block", "vendor.banner", "Vendor\\Banner", 3),
+            op("frontend", "default", "declare_container", "vendor.wrap", None, 4),
+            op("frontend", "default", "reference", "content", None, 5),
+            op("frontend", "catalog_product_view", "move", "product.info.sku", "product.info.main", 9),
+            op("frontend", "catalog_product_view", "remove", "product.info.price", None, 7),
+            op("adminhtml", "default", "remove", "footer", None, 2),
+        ]
+    )
+    await db_session.commit()
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(f"/modules/{module.id}")
+
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["layout_handles"] == [
+        {"area": "adminhtml", "handle": "default", "declares": 0, "references": 0, "removes": 1, "moves": 0},
+        {
+            "area": "frontend",
+            "handle": "catalog_product_view",
+            "declares": 0,
+            "references": 0,
+            "removes": 1,
+            "moves": 1,
+        },
+        {"area": "frontend", "handle": "default", "declares": 2, "references": 1, "removes": 0, "moves": 0},
+    ]
+    # Only removes and moves, sorted by area, handle, then line.
+    assert [(c["area"], c["handle"], c["op"], c["element_name"], c["target"], c["line"]) for c in detail["layout_changes"]] == [
+        ("adminhtml", "default", "remove", "footer", None, 2),
+        ("frontend", "catalog_product_view", "remove", "product.info.price", None, 7),
+        ("frontend", "catalog_product_view", "move", "product.info.sku", "product.info.main", 9),
+    ]
+    assert detail["layout_changes"][0]["file_path"] == "view/adminhtml/layout/default.xml"
 
 
 @pytest.mark.asyncio

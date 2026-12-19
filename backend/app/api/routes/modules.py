@@ -29,6 +29,7 @@ from app.models import (
     ModuleDependency,
     ModuleDocument,
     ModuleHistorySnapshot,
+    ModuleLayoutOp,
     ModuleQualityFinding,
     PhpClass,
 )
@@ -248,6 +249,32 @@ class ModuleWidgetSummary(BaseModel):
     class_name: str
 
 
+class LayoutHandleSummary(BaseModel):
+    """How many of each layout operation a module has on one page handle.
+    Declarations are only counted here -- a module like Magento_Catalog has
+    hundreds of them -- while removes and moves are listed in full in
+    ModuleDetail.layout_changes, since those are what change another module's
+    page.
+    """
+
+    area: str
+    handle: str
+    declares: int
+    references: int
+    removes: int
+    moves: int
+
+
+class LayoutChangeSummary(BaseModel):
+    area: str
+    handle: str
+    op: str
+    element_name: str
+    target: str | None
+    file_path: str
+    line: int | None
+
+
 class ModuleMenuItemSummary(BaseModel):
     menu_item_id: str
     title: str | None
@@ -311,6 +338,8 @@ class ModuleDetail(ModuleSummary):
     widgets: list[ModuleWidgetSummary] = []
     menu_items: list[ModuleMenuItemSummary] = []
     cache_types: list[ModuleCacheTypeSummary] = []
+    layout_handles: list[LayoutHandleSummary] = []
+    layout_changes: list[LayoutChangeSummary] = []
     quality_findings: list[QualityFindingResponse] = []
 
 
@@ -1093,6 +1122,32 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
     quality_findings = module.quality_findings
     doc_row = await session.scalar(select(ModuleDocument.doc).where(ModuleDocument.module_id == module_id))
 
+    def _op_count(*ops: str) -> Any:
+        return func.count().filter(ModuleLayoutOp.op.in_(ops))
+
+    layout_handle_rows = (
+        await session.execute(
+            select(
+                ModuleLayoutOp.area,
+                ModuleLayoutOp.handle,
+                _op_count("declare_block", "declare_container"),
+                _op_count("reference"),
+                _op_count("remove"),
+                _op_count("move"),
+            )
+            .where(ModuleLayoutOp.module_id == module_id)
+            .group_by(ModuleLayoutOp.area, ModuleLayoutOp.handle)
+            .order_by(ModuleLayoutOp.area, ModuleLayoutOp.handle)
+        )
+    ).all()
+    layout_changes = (
+        await session.scalars(
+            select(ModuleLayoutOp)
+            .where(ModuleLayoutOp.module_id == module_id, ModuleLayoutOp.op.in_(("remove", "move")))
+            .order_by(ModuleLayoutOp.area, ModuleLayoutOp.handle, ModuleLayoutOp.file_path, ModuleLayoutOp.line)
+        )
+    ).all()
+
     class_summaries = [
         PhpClassSummary(
             fqcn=c.fqcn, kind=c.kind, file_path=c.file_path, is_plugin=c.is_plugin,
@@ -1155,6 +1210,11 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         widgets=[ModuleWidgetSummary.model_validate(w, from_attributes=True) for w in widgets],
         menu_items=[ModuleMenuItemSummary.model_validate(mi, from_attributes=True) for mi in menu_items],
         cache_types=[ModuleCacheTypeSummary.model_validate(ct, from_attributes=True) for ct in cache_types],
+        layout_handles=[
+            LayoutHandleSummary(area=area, handle=handle, declares=d, references=r, removes=rm, moves=mv)
+            for area, handle, d, r, rm, mv in layout_handle_rows
+        ],
+        layout_changes=[LayoutChangeSummary.model_validate(lc, from_attributes=True) for lc in layout_changes],
         quality_findings=[
             QualityFindingResponse(
                 check_type=f.check_type, severity=f.severity, file_path=f.file_path, line=f.line, message=f.message

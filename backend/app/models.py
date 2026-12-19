@@ -143,6 +143,9 @@ class Module(Base):
     menu_items: Mapped[list["ModuleMenuItem"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"
     )
+    layout_ops: Mapped[list["ModuleLayoutOp"]] = relationship(
+        back_populates="module", cascade="all, delete-orphan"
+    )
     cache_types: Mapped[list["ModuleCacheType"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"
     )
@@ -421,6 +424,27 @@ class ModuleWidget(Base):
     module: Mapped[Module] = relationship(back_populates="widgets")
 
 
+class ModuleLayoutOp(Base):
+    """One operation from a module's view/{area}/layout/{handle}.xml: a block or
+    container it declares, references, removes or moves. `target` is the block
+    class for declare_block and the destination for move, otherwise None.
+    """
+
+    __tablename__ = "module_layout_ops"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
+    area: Mapped[str] = mapped_column(Text)
+    handle: Mapped[str] = mapped_column(Text, index=True)
+    op: Mapped[str] = mapped_column(Text)
+    element_name: Mapped[str] = mapped_column(Text, index=True)
+    target: Mapped[str | None] = mapped_column(Text)
+    file_path: Mapped[str] = mapped_column(Text)
+    line: Mapped[int | None] = mapped_column(Integer)
+
+    module: Mapped[Module] = relationship(back_populates="layout_ops")
+
+
 class ModuleMenuItem(Base):
     __tablename__ = "module_menu_items"
 
@@ -522,7 +546,7 @@ class ModuleQualityFinding(Base):
             "'graphql_field_conflict','acl_resource_conflict','missing_acl',"
             "'indexer_id_conflict','view_id_conflict','route_id_conflict','frontname_conflict',"
             "'virtual_type_conflict','widget_id_conflict','menu_item_id_conflict','cache_type_conflict',"
-            "'email_template_id_conflict')",
+            "'email_template_id_conflict','layout_removed_element_used','layout_move_conflict')",
             name="ck_module_quality_findings_check_type",
         ),
         CheckConstraint(

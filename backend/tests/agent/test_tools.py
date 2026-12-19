@@ -38,6 +38,7 @@ from app.models import (
     ModuleDependency,
     ModuleDocument,
     ModuleHistorySnapshot,
+    ModuleLayoutOp,
     ModuleQualityFinding,
     PhpClass,
     WebapiRoute,
@@ -1339,7 +1340,7 @@ async def test_find_by_fact_returns_nothing_for_an_unknown_fact(db_session):
     suffix = uuid.uuid4().hex[:8]
     await _module_with_facts(db_session, suffix)
 
-    for kind in ("db_table", "webapi_route", "config_path", "cron_job"):
+    for kind in ("db_table", "webapi_route", "config_path", "cron_job", "layout_handle", "layout_element"):
         result = await find_by_fact(db_session, kind=kind, query=f"nothing-{suffix}")
         assert result == {"kind": kind, "results": [], "truncated": False}
 
@@ -1374,4 +1375,118 @@ async def test_find_by_fact_caps_a_broad_match(db_session):
 async def test_find_by_fact_rejects_an_unknown_kind(db_session):
     result = await find_by_fact(db_session, kind="plugin", query="x")
 
-    assert result == {"error": "unknown kind 'plugin'; use one of db_table, webapi_route, config_path, cron_job"}
+    assert result == {
+        "error": (
+            "unknown kind 'plugin'; use one of db_table, webapi_route, config_path, cron_job, "
+            "layout_handle, layout_element"
+        )
+    }
+
+
+def _layout_op(module_id: int, handle: str, op: str, element: str, target: str | None, line: int) -> ModuleLayoutOp:
+    return ModuleLayoutOp(
+        module_id=module_id,
+        area="frontend",
+        handle=handle,
+        op=op,
+        element_name=element,
+        target=target,
+        file_path=f"view/frontend/layout/{handle}.xml",
+        line=line,
+    )
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_layout_handle_counts_operations_per_module(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    handle = f"checkout_{suffix}_index"
+    first = await _make_bare_module(db_session, suffix, name=f"Vendor_A{suffix}")
+    second = await _make_bare_module(db_session, f"{suffix}b", name=f"Vendor_B{suffix}")
+    db_session.add_all(
+        [
+            _layout_op(first.id, handle, "declare_block", f"a.{suffix}", "Vendor\\A\\Block", 3),
+            _layout_op(first.id, handle, "declare_container", f"a.wrap.{suffix}", None, 4),
+            _layout_op(first.id, handle, "reference", "content", None, 5),
+            _layout_op(second.id, handle, "remove", f"a.{suffix}", None, 6),
+            _layout_op(second.id, handle, "move", "content", "main", 7),
+            _layout_op(second.id, f"other_{suffix}", "reference", "content", None, 8),
+        ]
+    )
+    await db_session.flush()
+
+    result = await find_by_fact(db_session, kind="layout_handle", query=f"checkout_{suffix}")
+
+    assert result == {
+        "kind": "layout_handle",
+        "results": [
+            {
+                "module_id": first.id,
+                "module_name": first.name,
+                "area": "frontend",
+                "handle": handle,
+                "declares": 2,
+                "references": 1,
+                "removes": 0,
+                "moves": 0,
+            },
+            {
+                "module_id": second.id,
+                "module_name": second.name,
+                "area": "frontend",
+                "handle": handle,
+                "declares": 0,
+                "references": 0,
+                "removes": 1,
+                "moves": 1,
+            },
+        ],
+        "truncated": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_layout_element_lists_every_operation(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_bare_module(db_session, suffix)
+    db_session.add_all(
+        [
+            _layout_op(module.id, "catalog_product_view", "move", f"sku.{suffix}", "product.info.main", 9),
+            _layout_op(module.id, "catalog_product_view", "declare_block", f"sku.{suffix}", "Vendor\\Sku", 4),
+        ]
+    )
+    await db_session.flush()
+
+    result = await find_by_fact(db_session, kind="layout_element", query=f"SKU.{suffix}")
+
+    assert result["truncated"] is False
+    assert result["results"] == [
+        {
+            "module_id": module.id,
+            "module_name": module.name,
+            "element_name": f"sku.{suffix}",
+            "op": op,
+            "target": target,
+            "area": "frontend",
+            "handle": "catalog_product_view",
+            "file_path": "view/frontend/layout/catalog_product_view.xml",
+            "line": line,
+        }
+        for op, target, line in (("declare_block", "Vendor\\Sku", 4), ("move", "product.info.main", 9))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_find_by_fact_layout_kinds_cap_a_broad_match(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_bare_module(db_session, suffix)
+    db_session.add_all(
+        [_layout_op(module.id, f"cap_{suffix}_{i:03d}", "reference", f"cap.{suffix}", None, i) for i in range(51)]
+    )
+    await db_session.flush()
+
+    handles = await find_by_fact(db_session, kind="layout_handle", query=f"cap_{suffix}_")
+    elements = await find_by_fact(db_session, kind="layout_element", query=f"cap.{suffix}")
+
+    for result in (handles, elements):
+        assert len(result["results"]) == 50
+        assert result["truncated"] is True

@@ -30,6 +30,8 @@ How to pick tools:
 - "Who listens to this event?" -> find_by_event. "Who overrides/plugins this class?" -> find_by_class.
 - "Which module owns table X / exposes REST route Y / declares config path Z / runs cron job W?" ->
   find_by_fact with the matching kind (db_table, webapi_route, config_path, cron_job).
+- "Which modules change page/layout handle X?", "who removes/moves/adds block Y?" -> find_by_fact with
+  kind layout_handle or layout_element.
 - "What does X depend on / what depends on X?" (a quick, direct, one-hop answer) -> get_dependencies.
 - "What breaks if I remove/disable X?", "what's the blast radius of removing X?", "what transitively
   depends on X?" -> get_removal_impact, not get_dependencies — it walks module.xml/di.xml preference/

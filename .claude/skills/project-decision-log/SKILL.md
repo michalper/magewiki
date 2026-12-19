@@ -4744,6 +4744,25 @@ committed by every other fleet-wide test in the same pytest session. The job-lev
 trick, so it only asserts its own module is *present* in the captured digest, not that the digest
 equals exactly its own data.
 
+**Phase 32: layout XML facts and two narrow layout conflict checks (2026-12-19):** the rules were
+picked by measuring candidates against a real public Magento core checkout (223 modules, 846 layout
+files, ~3.1k operations) before writing any code, because a cross-module check that fires on a clean
+core is noise:
+- "Two modules touch the same block": 216 hits on clean core (everyone references `content`). Dropped.
+- "Two modules declare the same block name": 24 hits, all intentional core overrides (Weee re-declaring
+  Sales/Checkout price renderers). Dropped.
+- "A removes a block B references or moves, same page or either side in `default`": 7 hits. All one
+  pattern — a single page removing something other modules customise everywhere (admin_login removes
+  `header`, which AdminNotification/AdminAnalytics extend in default.xml). That is intended, so the
+  rule was made one-directional: only the same handle, or a removal in `default` (which reaches every
+  page). 0 hits — shipped as `layout_removed_element_used`.
+- "Two modules move one block on one page to different destinations": 0 hits — shipped as
+  `layout_move_conflict`.
+`view/base` counts as both areas. Layout files are deliberately not in `hashing.py`'s `_FIXED_FILES`:
+every hashed file also gets its own LLM analysis (846 extra calls on core alone), and layout facts
+don't feed the synthesis prompt, so nothing AI-written goes stale; the rows are rewritten every scan.
+Themes (`app/design`) are out of scope — they aren't modules.
+
 **Ordo fixture incident: empty local snapshot + stale `vendor/` + stale test pins (2026-11-28):**
 `backend/tests/test_real_ordo_fixture.py` had been failing locally — `MAGEWIKI_ORDO_FIXTURE_PATH`
 (`/Users/michalper/Projects/magento-ordo-test/vendor-src-sync`) turned out to be completely empty

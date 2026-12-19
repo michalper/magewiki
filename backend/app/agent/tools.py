@@ -19,6 +19,7 @@ from app.models import (
     ModuleDependency,
     ModuleDocument,
     ModuleHistorySnapshot,
+    ModuleLayoutOp,
     ModuleQualityFinding,
     PhpClass,
     WebapiRoute,
@@ -373,13 +374,13 @@ async def find_by_event(session: AsyncSession, event_name: str) -> dict[str, Any
     }
 
 
-_FACT_KINDS = ("db_table", "webapi_route", "config_path", "cron_job")
+_FACT_KINDS = ("db_table", "webapi_route", "config_path", "cron_job", "layout_handle", "layout_element")
 
 
 async def find_by_fact(session: AsyncSession, kind: str, query: str) -> dict[str, Any]:
     """Reverse lookup over parsed structural facts: which module owns a database
-    table, exposes a REST route, declares an admin config path, or registers a
-    cron job. get_module already shows these per module; this answers the
+    table, exposes a REST route, declares an admin config path, registers a
+    cron job, changes a layout page handle, or touches a layout block. get_module already shows these per module; this answers the
     question the other way round, when the module isn't known yet. Same
     substring match, cap and truncated flag as find_by_event.
     """
@@ -472,6 +473,72 @@ async def find_by_fact(session: AsyncSession, kind: str, query: str) -> dict[str
                 "method": c.method,
             }
             for c, name in cron_rows
+        ]
+    elif kind == "layout_handle":
+        # One row per (module, area, handle) with op counts rather than every
+        # operation: a busy page like checkout_index_index has hundreds of
+        # them across ~20 core modules, which would hit the cap long before
+        # the question "which modules change this page" is answered.
+        def op_count(*ops: str) -> Any:
+            return func.count().filter(ModuleLayoutOp.op.in_(ops))
+
+        handle_rows = (
+            await session.execute(
+                select(
+                    ModuleLayoutOp.module_id,
+                    Module.name,
+                    ModuleLayoutOp.area,
+                    ModuleLayoutOp.handle,
+                    op_count("declare_block", "declare_container"),
+                    op_count("reference"),
+                    op_count("remove"),
+                    op_count("move"),
+                )
+                .join(Module, Module.id == ModuleLayoutOp.module_id)
+                .where(ModuleLayoutOp.handle.ilike(like))
+                .group_by(ModuleLayoutOp.module_id, Module.name, ModuleLayoutOp.area, ModuleLayoutOp.handle)
+                .order_by(ModuleLayoutOp.handle, ModuleLayoutOp.area, Module.name)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        handle_rows, truncated = _split_truncated(handle_rows)
+        results = [
+            {
+                "module_id": module_id,
+                "module_name": name,
+                "area": area,
+                "handle": handle,
+                "declares": declares,
+                "references": references,
+                "removes": removes,
+                "moves": moves,
+            }
+            for module_id, name, area, handle, declares, references, removes, moves in handle_rows
+        ]
+    elif kind == "layout_element":
+        element_rows = (
+            await session.execute(
+                select(ModuleLayoutOp, Module.name)
+                .join(Module, Module.id == ModuleLayoutOp.module_id)
+                .where(ModuleLayoutOp.element_name.ilike(like))
+                .order_by(ModuleLayoutOp.element_name, ModuleLayoutOp.handle, Module.name, ModuleLayoutOp.line)
+                .limit(_IDENTIFIER_MATCH_LIMIT + 1)
+            )
+        ).all()
+        element_rows, truncated = _split_truncated(element_rows)
+        results = [
+            {
+                "module_id": op.module_id,
+                "module_name": name,
+                "element_name": op.element_name,
+                "op": op.op,
+                "target": op.target,
+                "area": op.area,
+                "handle": op.handle,
+                "file_path": op.file_path,
+                "line": op.line,
+            }
+            for op, name in element_rows
         ]
     else:
         return {"error": f"unknown kind {kind!r}; use one of {', '.join(_FACT_KINDS)}"}
@@ -935,7 +1002,11 @@ TOOL_SCHEMAS = [
                 "Find which module owns a parsed structural fact, when the module isn't known yet: "
                 "kind=db_table (match on table name, e.g. 'sales_order'), webapi_route (match on REST URL, "
                 "e.g. '/V1/carts'), config_path (match on admin config path section/group/field, e.g. "
-                "'payment/klarna'), cron_job (match on cron job name or its class). Substring match, case-"
+                "'payment/klarna'), cron_job (match on cron job name or its class), layout_handle (match on layout "
+                "page handle, e.g. 'checkout_index_index'; one row per module and area with counts of blocks it "
+                "declares/references/removes/moves there), layout_element (match on layout block/container name, "
+                "e.g. 'product.info.sku'; one row per operation: declare_block/declare_container/reference/"
+                "remove/move, with target = block class or move destination). Substring match, case-"
                 f"insensitive. Matches are capped at {_IDENTIFIER_MATCH_LIMIT}; if `truncated` is true the list "
                 "is incomplete and you must say so rather than presenting it as exhaustive."
             ),
@@ -1000,7 +1071,8 @@ TOOL_SCHEMAS = [
                 "circular_dependency, license_risk, phpunit_failure, preference_conflict, cron_job_conflict, "
                 "graphql_field_conflict, acl_resource_conflict, missing_acl, indexer_id_conflict, "
                 "view_id_conflict, route_id_conflict, frontname_conflict, virtual_type_conflict, "
-                "widget_id_conflict, menu_item_id_conflict, cache_type_conflict, email_template_id_conflict. "
+                "widget_id_conflict, menu_item_id_conflict, cache_type_conflict, email_template_id_conflict, "
+                "layout_removed_element_used, layout_move_conflict. "
                 "When check_type is set, each returned module also has a finding_count for that specific check_type."
             ),
             "parameters": {

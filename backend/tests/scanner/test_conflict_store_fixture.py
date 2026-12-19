@@ -5,7 +5,8 @@ Playwright run. Four synthetic modules: Vendor_ConflictA/Vendor_ConflictB
 deliberately collide on every fleet-wide conflict check plus the Phase 19
 acl checks, the Phase 20 indexer/mview checks, the Phase 22 routes.xml
 checks, feature-search round 4's virtualType/widget conflict checks, and
-Phase 25's menu.xml/cache.xml conflict checks (ConflictA alone carries the
+Phase 25's menu.xml/cache.xml conflict checks and Phase 32's layout checks
+(ConflictA alone carries the
 missing_acl controller and the
 Packagist-cache-backed external checks); Vendor_QualityChecks carries every
 other single-module check (hardcoded_secret, deprecated_annotation,
@@ -45,6 +46,8 @@ _FLEET_WIDE_CHECK_TYPES = {
     "widget_id_conflict",
     "menu_item_id_conflict",
     "cache_type_conflict",
+    "layout_removed_element_used",
+    "layout_move_conflict",
 }
 
 

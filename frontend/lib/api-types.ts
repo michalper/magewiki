@@ -721,6 +721,45 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** LayoutChangeSummary */
+        LayoutChangeSummary: {
+            /** Area */
+            area: string;
+            /** Handle */
+            handle: string;
+            /** Op */
+            op: string;
+            /** Element Name */
+            element_name: string;
+            /** Target */
+            target: string | null;
+            /** File Path */
+            file_path: string;
+            /** Line */
+            line: number | null;
+        };
+        /**
+         * LayoutHandleSummary
+         * @description How many of each layout operation a module has on one page handle.
+         *     Declarations are only counted here -- a module like Magento_Catalog has
+         *     hundreds of them -- while removes and moves are listed in full in
+         *     ModuleDetail.layout_changes, since those are what change another module's
+         *     page.
+         */
+        LayoutHandleSummary: {
+            /** Area */
+            area: string;
+            /** Handle */
+            handle: string;
+            /** Declares */
+            declares: number;
+            /** References */
+            references: number;
+            /** Removes */
+            removes: number;
+            /** Moves */
+            moves: number;
+        };
         /** LlmSettingsResponse */
         LlmSettingsResponse: {
             /** Llm Model */
@@ -977,6 +1016,16 @@ export interface components {
              * @default []
              */
             cache_types: components["schemas"]["ModuleCacheTypeSummary"][];
+            /**
+             * Layout Handles
+             * @default []
+             */
+            layout_handles: components["schemas"]["LayoutHandleSummary"][];
+            /**
+             * Layout Changes
+             * @default []
+             */
+            layout_changes: components["schemas"]["LayoutChangeSummary"][];
             /**
              * Quality Findings
              * @default []
