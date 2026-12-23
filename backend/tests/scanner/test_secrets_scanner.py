@@ -107,7 +107,7 @@ def test_scan_hardcoded_secrets_reports_only_branded_keys_in_tests():
 
 
 def test_scan_hardcoded_secrets_counts_a_branded_key_in_a_variable_once():
-    key = "sk_live_" + "4f9aK2mPq8Zt7Xw3Lc6Vb1Nd"  # made up, split so secret scanners skip it
+    key = "sk_live_" + "a1b2c3d4" * 3  # made up, split so secret scanners skip it
     source = f"<?php\n$api_key = '{key}';\n$password = 'hunter2hunter2';\n"
 
     findings = scan_hardcoded_secrets({"Config.php": source.encode()})
