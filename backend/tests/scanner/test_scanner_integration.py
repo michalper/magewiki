@@ -969,3 +969,30 @@ async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
 
     names = sorted((await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all())
     assert names == ["Vendor_Extra", "Vendor_Module"]
+
+
+@pytest.mark.asyncio
+async def test_a_module_declaring_a_class_twice_is_saved_with_one_of_them(tmp_path: Path, db_session):
+    """Two shapes real modules use: one class per Magento version in an if/else,
+    and a copy under Test/. Either used to make the whole module fail to save."""
+    module_dir = tmp_path / "app" / "code" / "Vendor" / "Twice"
+    for relative, content in {
+        "etc/module.xml": '<config><module name="Vendor_Twice"/></config>',
+        "Model/Proxy.php": "<?php\nnamespace Vendor\\Twice\\Model;\nif (interface_exists('X')) {\n"
+        "    class Proxy extends \\X {}\n} else {\n    class Proxy {}\n}\n",
+        "Model/Thing.php": "<?php\nnamespace Vendor\\Twice\\Model;\nclass Thing {}\n",
+        "Test/Thing.php": "<?php\nnamespace Vendor\\Twice\\Model;\nclass Thing {}\n",
+    }.items():
+        (module_dir / relative).parent.mkdir(parents=True, exist_ok=True)
+        (module_dir / relative).write_text(content)
+
+    result = await scan_repository(str(tmp_path), db_session)
+
+    assert [m.status for m in result.modules] == ["created"]
+    rows = await db_session.execute(
+        select(PhpClass.class_name, PhpClass.file_path, PhpClass.start_line)
+        .join(Module, Module.id == PhpClass.module_id)
+        .where(Module.repo_root == str(tmp_path))
+    )
+    assert sorted(rows.tuples().all()) == [("Proxy", "Model/Proxy.php", 4), ("Thing", "Model/Thing.php", 3)]
+    assert len([w for w in result.modules[0].warnings if "declared more than once" in w]) == 2

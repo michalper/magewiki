@@ -1250,6 +1250,22 @@ async def _sync_module_children(
         session.add(model_cls(module_id=module_id, **asdict(entry)))
 
 
+def _one_declaration_per_class(
+    classes: list[PhpClassEntry],
+) -> tuple[list[PhpClassEntry], list[PhpClassEntry]]:
+    """The declaration to keep for each class name, and the ones dropped.
+
+    Valid modules do declare a class twice: in the two branches of an if (one per
+    Magento version) or once more under Test/. PHP only ever loads one of them,
+    and the catalog has room for one, so without this the whole module failed to
+    save. The module's own code wins over Test/, then the first declaration.
+    """
+    ordered = sorted(classes, key=lambda c: (c.file_path.startswith("Test/"), c.file_path, c.start_line))
+    kept: dict[str, PhpClassEntry] = {}
+    dropped = [entry for entry in ordered if kept.setdefault(entry.fqcn, entry) is not entry]
+    return list(kept.values()), dropped
+
+
 async def _persist_module(
     session: AsyncSession,
     repo_root: Path,
@@ -1492,6 +1508,12 @@ async def _persist_module(
             session,
             {php_hashes_by_path[rp]: entries for rp, entries in freshly_parsed_by_path.items()},
         )
+
+    classes, dropped = _one_declaration_per_class(classes)
+    outcome.warnings.extend(
+        f"class {entry.fqcn} is declared more than once; ignored the one in {entry.file_path}:{entry.start_line}"
+        for entry in dropped
+    )
 
     outcome.classes = len(classes)
     # phpmetrics (check_php_static_analysis below) reports class FQCNs, not
