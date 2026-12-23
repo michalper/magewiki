@@ -5,7 +5,9 @@ import pytest
 from sqlalchemy import delete, select, update
 
 from app.models import AnalysisCache, FileAnalysis, FileHash, Module
+from app.scanner.orchestrator import scan_repository
 from app.tasks.jobs import analyze_file
+from app.tasks.queue import get_arq_pool
 from tests.conftest import fake_summarize_file, scan_demo_store
 
 
@@ -206,3 +208,75 @@ async def test_analyze_file_keeps_a_stopped_state_until_the_last_file_is_done(
     await analyze_file(None, module.id, *todo[-1], module.current_hash)
     await db_session.refresh(module)
     assert (module.state, module.pending_file_count) == ("analyzing", 0)
+
+
+@pytest.mark.asyncio
+async def test_analyze_file_finishes_a_module_whose_file_a_superseded_job_already_did(
+    demo_store_path: Path, db_session, monkeypatch
+):
+    """A job from before a rescan can finish a file after the rescan counted it
+    as outstanding. The rescan's own job for that file then finds it done, and
+    must still notice that nothing is left."""
+    module = await scan_demo_store(demo_store_path, db_session)
+
+    async def _never_exceeded(session):
+        return False
+
+    monkeypatch.setattr("app.tasks.jobs.is_budget_exceeded", _never_exceeded)
+    monkeypatch.setattr("app.tasks.jobs.summarize_file", fake_summarize_file())
+
+    file_hash = await db_session.scalar(
+        select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
+    )
+    await db_session.execute(update(FileHash).where(FileHash.module_id == module.id).values(analyzed=True))
+    await db_session.commit()
+
+    await analyze_file(None, module.id, "etc/module.xml", file_hash.content_hash, module.current_hash)
+
+    await db_session.refresh(module)
+    assert (module.state, module.pending_file_count) == ("analyzing", 0)
+    queued = {job.job_id for job in await (await get_arq_pool()).queued_jobs()}
+    assert f"synthesize:{module.id}:{module.current_hash}" in queued
+
+
+@pytest.mark.asyncio
+async def test_analyze_file_keeps_its_result_when_a_rescan_supersedes_it_midway(
+    demo_store_path: Path, db_session, monkeypatch
+):
+    module = await scan_demo_store(demo_store_path, db_session)
+    file_hash = await db_session.scalar(
+        select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
+    )
+    await db_session.execute(delete(AnalysisCache).where(AnalysisCache.content_hash == file_hash.content_hash))
+    await db_session.commit()
+    original_hash = module.current_hash
+    summarize = fake_summarize_file()
+
+    async def _never_exceeded(session):
+        return False
+
+    async def _rescan_midway(relative_path: str, content: str, **kwargs):
+        await db_session.execute(update(Module).where(Module.id == module.id).values(current_hash="newer", state="pending"))
+        await db_session.commit()
+        return await summarize(relative_path, content, **kwargs)
+
+    monkeypatch.setattr("app.tasks.jobs.is_budget_exceeded", _never_exceeded)
+    monkeypatch.setattr("app.tasks.jobs.summarize_file", _rescan_midway)
+    await analyze_file(None, module.id, "etc/module.xml", file_hash.content_hash, original_hash)
+
+    await db_session.refresh(file_hash)
+    assert file_hash.analyzed is True
+    await db_session.refresh(module)
+    assert (module.state, module.pending_file_count) == ("pending", 7)  # the newer scan's own jobs move these
+
+
+@pytest.mark.asyncio
+async def test_a_rescan_does_not_rewrite_rows_of_unchanged_files(demo_store_path: Path, db_session):
+    """Rewriting them would undo the analyzed flag set by a job running meanwhile."""
+    module = await scan_demo_store(demo_store_path, db_session)
+    row_ids = select(FileHash.id).where(FileHash.module_id == module.id)
+    before = set(await db_session.scalars(row_ids))
+
+    await scan_repository(module.repo_root, db_session)
+
+    assert set(await db_session.scalars(row_ids)) == before
