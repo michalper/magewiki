@@ -449,6 +449,29 @@ def _is_deadlock(exc: BaseException) -> bool:
     return getattr(getattr(exc, "orig", None), "sqlstate", None) == "40P01"
 
 
+def _drop_duplicate_modules(
+    parsed: list[_ParsedModule], installed_versions: dict[str, str]
+) -> tuple[list[_ParsedModule], list[tuple[_ParsedModule, _ParsedModule]]]:
+    """Keep one copy per module name; return the kept modules and (dropped, kept) pairs.
+
+    A module is stored by its name, so two copies (e.g. a leftover directory in
+    vendor/ after a package was renamed) would overwrite each other on every
+    scan and be analyzed, and billed, again each time. The copy Composer
+    installed is the one Magento loads, so it wins; otherwise the first path does,
+    which only has to be the same on every scan.
+    """
+
+    def preference(pm: _ParsedModule) -> tuple[bool, str]:
+        installed = pm.composer is not None and pm.composer.name in installed_versions
+        return (not installed, str(pm.discovered.relative_path))
+
+    kept: dict[str, _ParsedModule] = {}
+    for pm in sorted(parsed, key=preference):
+        kept.setdefault(pm.module_xml.name, pm)
+    duplicates = [(pm, kept[pm.module_xml.name]) for pm in parsed if kept[pm.module_xml.name] is not pm]
+    return [pm for pm in parsed if kept[pm.module_xml.name] is pm], duplicates
+
+
 async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str, Any]]:
     result = ScanResult(repo_root=str(root))
 
@@ -496,6 +519,25 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
             continue
 
         parsed.append(pm)
+
+    parsed, duplicates = _drop_duplicate_modules(parsed, installed_versions)
+    for dropped, kept in duplicates:
+        message = (
+            f"{dropped.discovered.relative_path}: skipped, {dropped.module_xml.name} is also in "
+            f"{kept.discovered.relative_path} — Magento can only load one copy"
+        )
+        result.warnings.append(message)
+        processed += 1
+        yield {
+            "event": "module",
+            "name": str(dropped.discovered.relative_path),
+            "status": "error",
+            "index": processed,
+            "total": len(discovered),
+            "warning": message,
+        }
+
+    for pm in parsed:
         all_plugin_classes.update(p.plugin_class for p in pm.di.plugins)
         all_observer_classes.update(e.observer_class for e in pm.events)
 
