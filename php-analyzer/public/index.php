@@ -116,7 +116,13 @@ function _run_phpstan_with_bootstrap(
         "parameters:\n" .
         "    phpVersion: $phpVersionId\n" .
         "    magento:\n        magentoRoot: " . neon_quote($magentoRoot) . "\n" .
-        "    bootstrapFiles:\n        - " . neon_quote($autoloadFile) . "\n"
+        "    bootstrapFiles:\n        - " . neon_quote($autoloadFile) . "\n" .
+        // The module's own nested vendor/ and Test/ only, see phpstan.neon.
+        // Test/ is Magento's standard test layout: PHPUnit mock chains are a
+        // different concern than the production code these findings are about,
+        // and made up 10204 of 11788 findings on a real 828-class module.
+        "    excludePaths:\n        - " . neon_quote($modulePath . '/vendor/*') . "\n" .
+        "        - " . neon_quote($modulePath . '/Test/*') . "\n"
     );
     try {
         $result = run_command([
@@ -297,6 +303,8 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
 
 function run_rector(string $root, string $modulePath, string $phpBinary): array
 {
+    // Read by rector.php, which has no other way to learn the module path.
+    putenv('ANALYZED_MODULE_PATH=' . $modulePath);
     $result = run_command([
         ...with_memory_limit($phpBinary, $root . '/vendor/bin/rector'), 'process', $modulePath, '--dry-run',
         '--output-format=json', '--config=' . $root . '/rector.php', '--no-progress-bar',

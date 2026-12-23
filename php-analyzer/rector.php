@@ -12,5 +12,10 @@ return static function (RectorConfig $rectorConfig): void {
     // files) — never analyze those, only the module's own source. Test/ is
     // excluded too: PHPUnit test code is a different quality concern than
     // the production code this check is meant to flag.
-    $rectorConfig->skip(['*/vendor/*', '*/Test/*']);
+    //
+    // Anchored to the module (set by run_rector() in public/index.php): a bare
+    // '*/vendor/*' also matches a module that itself lives in a store's vendor/,
+    // so every module installed by Composer was skipped as a whole.
+    $modulePath = getenv('ANALYZED_MODULE_PATH');
+    $rectorConfig->skip([$modulePath . '/vendor/*', $modulePath . '/Test/*']);
 };
