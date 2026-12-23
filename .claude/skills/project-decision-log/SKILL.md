@@ -5247,3 +5247,13 @@ replaced the real ones in every full store. Most findings were false (434 → 22
 on `Magento_Newsletter`, 943 → 173 on `Ordo_Automation`) and real ones were hidden.
 The stub is still used when there is no Magento next to the module, or when its
 autoloader can't be loaded. Migration 0060 re-checks every module once.
+
+**Upgrading, and staying up (recorded 2026-12-23):**
+
+- **`make up` builds.** `migrate` runs from its image, while `api` reads the
+  bind-mounted code, so `git pull && make up` without `--build` ran new code on
+  the old schema: `/health` said `stale` and `GET /modules` returned 500. The
+  worker wasn't recreated either and stayed on the old version.
+- **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
+  whole stack recreates every container each time, Redis included, and with it
+  the queued analysis jobs are lost.

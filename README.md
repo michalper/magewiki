@@ -119,7 +119,7 @@ values, just with a different `OLLAMA_BASE_URL`:
 
 ```bash
 make up-local-ai
-# or: docker compose --profile local-ai up -d
+# or: docker compose --profile local-ai up -d --build
 ```
 
 This starts an extra `ollama` container alongside the usual stack — nothing
@@ -413,7 +413,12 @@ asked about an integration (Klaviyo) the module doesn't have.
 make up
 ```
 
-(or, without `make`: `cp .env.example .env && docker compose up -d`)
+(or, without `make`: `cp .env.example .env && docker compose up -d --build`)
+
+To upgrade, run `git pull && make up`. Your data and settings are kept, and
+files that didn't change are not analyzed again. Without `make`, keep the
+`--build`: a plain `docker compose up -d` starts the old images again, so the
+new migrations don't run and the worker stays on the old version.
 
 Migrations run automatically on every `up` — a dedicated `migrate` container
 runs `alembic upgrade head` once and exits before `api`/`worker` start, so a
