@@ -402,7 +402,12 @@ async def embed_chunks(ctx: dict[str, Any] | None, module_id: int, module_curren
             ).all()
             embedding_by_hash: dict[str, list[float]] = {c.content_hash: c.response["embedding"] for c in cached_rows}
 
-            misses = [s for s in hashed_specs if s[4] not in embedding_by_hash]
+            # Each text once, in one order for every job: the rows written below
+            # stay locked until this job commits, so two modules sharing texts
+            # would deadlock if they wrote them in different orders.
+            misses = sorted(
+                {s[4]: s for s in hashed_specs if s[4] not in embedding_by_hash}.values(), key=lambda s: s[4]
+            )
             if misses:
                 for batch_start in range(0, len(misses), _EMBED_BATCH_SIZE):
                     batch = misses[batch_start : batch_start + _EMBED_BATCH_SIZE]
