@@ -1,4 +1,4 @@
-"""Small, committed, zero-cost dataset for the CI "RAG eval" PR comment
+"""Small, committed, zero-cost dataset for the CI "RAG eval" on every PR
 (Phase 7b). Deliberately NOT the real Ordo_Automation numbers from Phase 7's
 README table — those need a fixture that only exists on the author's machine
 plus paid API keys, neither available to a CI runner. These scenarios use the

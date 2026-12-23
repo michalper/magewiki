@@ -369,7 +369,7 @@ undercounts the miss rate on a question with more than one correct chunk, which 
 why it's named hit_rate@k and not recall@k); MRR = mean reciprocal rank of the first
 correct hit. See `backend/app/evaluation/` for the question set, metrics, and runner.
 
-The suite is built and wired into CI (`7b`'s PR-comment check); the numbers below are
+The suite is built and wired into CI (Phase 7b's check on every PR); the numbers below are
 from a real run against this fixture. Regenerate them with:
 
 ```bash
