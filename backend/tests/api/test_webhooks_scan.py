@@ -204,6 +204,36 @@ async def test_webhook_scan_queues_one_more_scan_behind_a_running_one(demo_store
 
 
 @pytest.mark.asyncio
+async def test_webhook_scan_queues_every_store_in_a_folder(tmp_path):
+    for store in ("store-a", "store-b"):
+        (tmp_path / store / "app" / "code").mkdir(parents=True)
+    (tmp_path / "logs").mkdir()
+    pool = await get_arq_pool()
+    await pool.flushdb()
+    body = json.dumps({"path": f"{tmp_path}/"}).encode()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/webhooks/scan", content=body, headers={"X-Signature-256": _sign(body)})
+
+    assert response.json() == {"status": "enqueued"}
+    assert sorted(job.args[0] for job in await pool.queued_jobs()) == [
+        str(tmp_path / "store-a"),
+        str(tmp_path / "store-b"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_webhook_scan_rejects_a_folder_without_a_store(tmp_path):
+    body = json.dumps({"path": str(tmp_path)}).encode()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/webhooks/scan", content=body, headers={"X-Signature-256": _sign(body)})
+
+    assert response.status_code == 400
+    assert "no Magento store or module found" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_webhook_scan_rejects_invalid_json_with_a_valid_signature():
     body = b"not valid json"
     signature = _sign(body)
