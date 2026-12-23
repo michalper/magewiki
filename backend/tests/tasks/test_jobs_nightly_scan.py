@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from arq import Retry
 from sqlalchemy import delete
 
 from app.models import Module
@@ -53,7 +54,8 @@ async def test_nightly_scan_all_rescans_each_distinct_repo_once(db_session, monk
 
 
 @pytest.mark.asyncio
-async def test_nightly_scan_all_continues_after_one_repo_fails(db_session, monkeypatch):
+@pytest.mark.parametrize("error", [RuntimeError("disk gone"), Retry(defer=30)], ids=["failed", "already being scanned"])
+async def test_nightly_scan_all_continues_after_one_repo_fails(db_session, monkeypatch, error):
     suffix = uuid.uuid4().hex[:8]
     bad_repo = f"/tmp/nightly-test-bad-{suffix}"
     good_repo = f"/tmp/nightly-test-good-{suffix}"
@@ -67,7 +69,7 @@ async def test_nightly_scan_all_continues_after_one_repo_fails(db_session, monke
     async def fake_scan_repository_job(ctx, repo_root):
         calls.append(repo_root)
         if repo_root == bad_repo:
-            raise RuntimeError("disk gone")
+            raise error
 
     monkeypatch.setattr(jobs_module, "scan_repository_job", fake_scan_repository_job)
 

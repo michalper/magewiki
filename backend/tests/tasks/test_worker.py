@@ -12,7 +12,7 @@ from app.tasks.worker import SCAN_TIMEOUT_SECONDS, WorkerSettings
 def test_worker_settings_registers_every_job_function():
     pipeline = WorkerSettings.functions[:3]
     assert [f.coroutine for f in pipeline] == [analyze_file, synthesize_module, embed_chunks]
-    assert all(f.keep_result_s == 0 for f in pipeline)
+    assert all(f.keep_result_s == 0 for f in WorkerSettings.functions)
     assert WorkerSettings.functions[3].coroutine is scan_repository_job
 
 

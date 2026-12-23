@@ -54,9 +54,10 @@ async def webhook_scan(request: Request) -> WebhookScanResponse:
     _validate_scan_path(path)
 
     pool = await get_arq_pool()
-    # arq's _job_id dedup covers both a still-queued/in-progress job AND one whose
-    # result is still retained (keep_result) — so this also debounces a webhook
-    # firing again for a path that was already scanned very recently, not just one
-    # that's still running.
-    job = await pool.enqueue_job("scan_repository_job", path, _job_id=f"webhook-scan:{path}")
-    return WebhookScanResponse(status="enqueued" if job is not None else "duplicate")
+    # arq refuses an id that is queued or running. A running scan may already have
+    # read the files this push changed, so one more scan may wait behind it; further
+    # pushes until then are covered by that one.
+    for job_id in (f"webhook-scan:{path}", f"webhook-scan:{path}:next"):
+        if await pool.enqueue_job("scan_repository_job", path, _job_id=job_id) is not None:
+            return WebhookScanResponse(status="enqueued")
+    return WebhookScanResponse(status="duplicate")

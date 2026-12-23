@@ -1,12 +1,18 @@
 from pathlib import Path
 
 import pytest
+from arq import Retry
 from sqlalchemy import select, update
 
 from app.models import Chunk, PhpClass, PhpClassMethod
 from app.scanner.orchestrator import ScanAlreadyInProgressError
 from app.tasks import jobs as jobs_module
-from app.tasks.jobs import embed_chunks, refresh_magento_release_cache, scan_repository_job
+from app.tasks.jobs import (
+    SCAN_RETRY_SECONDS,
+    embed_chunks,
+    refresh_magento_release_cache,
+    scan_repository_job,
+)
 from tests.tasks.test_jobs_embed_chunks import _fake_embed_texts_batch, _reach_embedding_state
 
 
@@ -68,13 +74,15 @@ async def test_scan_repository_job_calls_the_real_scan(demo_store_path: Path, db
 
 
 @pytest.mark.asyncio
-async def test_scan_repository_job_swallows_scan_already_in_progress(monkeypatch):
+async def test_scan_repository_job_waits_for_a_scan_already_in_progress(monkeypatch):
     async def _raise(repo_root, session):
         raise ScanAlreadyInProgressError(f"a scan of {repo_root} is already in progress")
 
     monkeypatch.setattr(jobs_module, "scan_repository", _raise)
 
-    await scan_repository_job(None, "/some/path")  # must not raise
+    with pytest.raises(Retry) as retry:
+        await scan_repository_job(None, "/some/path")
+    assert retry.value.defer_score == SCAN_RETRY_SECONDS * 1000
 
 
 @pytest.mark.asyncio

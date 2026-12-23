@@ -50,7 +50,7 @@ Re-analysis by AI runs only for files whose hash changed — a scan with no chan
   moves things to `paused_budget`. Flagged by a full-repo code review ahead of the public release and accepted
   as-is rather than built out into real reservation accounting — a bigger architectural change than this
   single-user, budget-capped-at-$20/month tool currently needs.
-- **Cron and webhook**: a nightly differential scan (e.g. `0 3 * * *`) is the safety net; a webhook from CI/CD (HMAC-signed, stable `_job_id` as debounce) gives speed. Both call the same `scan_repository` function.
+- **Cron and webhook**: a nightly differential scan (e.g. `0 3 * * *`) is the safety net; a webhook from CI/CD (HMAC-signed, stable `_job_id` as debounce: one running scan plus at most one waiting behind it, so a push is never dropped) gives speed. Both call the same `scan_repository` function.
 
 ## AI analysis and the README-in-the-database model
 
