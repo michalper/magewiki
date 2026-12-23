@@ -14,7 +14,7 @@ WITH target AS (
     JOIN modules m ON m.id = c.module_id
     WHERE c.module_id = :module_id AND c.chunk_type = 'module'
 )
-SELECT c.module_id, m.name, m.composer_name,
+SELECT c.module_id, m.name, m.repo_root, m.composer_name,
        1 - (c.embedding <=> target.embedding) AS similarity
 FROM chunks c
 JOIN target ON true
@@ -48,6 +48,7 @@ LIMIT :limit
 class SimilarModule:
     module_id: int
     name: str
+    repo_root: str
     composer_name: str | None
     similarity: float
 
@@ -94,7 +95,13 @@ async def find_similar_modules(
         )
     ).all()
     return [
-        SimilarModule(module_id=row.module_id, name=row.name, composer_name=row.composer_name, similarity=row.similarity)
+        SimilarModule(
+            module_id=row.module_id,
+            name=row.name,
+            repo_root=row.repo_root,
+            composer_name=row.composer_name,
+            similarity=row.similarity,
+        )
         for row in rows
     ]
 

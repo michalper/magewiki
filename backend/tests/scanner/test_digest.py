@@ -159,3 +159,22 @@ async def test_a_real_connection_failure_is_swallowed_not_raised():
     digest = FleetDigest(window_start=WINDOW_START, total_delta=1)
 
     await send_fleet_digest(f"http://127.0.0.1:{port}/hook", digest)  # must not raise
+
+
+@pytest.mark.asyncio
+async def test_the_text_names_the_store_when_there_are_several(monkeypatch):
+    client = _FakeAsyncClient()
+    monkeypatch.setattr("app.scanner.digest.httpx.AsyncClient", lambda *a, **k: client)
+    digest = FleetDigest(
+        window_start=WINDOW_START,
+        new_modules=[(2, "Vendor_New")],
+        changed_modules=[
+            FleetDigestModuleChange(module_id=1, module_name="Vendor_Module", previous_total=1, current_total=3)
+        ],
+        stores={1: "/shops/a", 2: "/shops/b"},
+    )
+
+    await send_fleet_digest("https://example.com/webhook", digest)
+
+    assert "- Vendor_New (/shops/b): newly scanned" in client.posted_json["text"]
+    assert "- Vendor_Module (/shops/a): 1→3 findings" in client.posted_json["text"]

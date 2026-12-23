@@ -125,3 +125,18 @@ async def test_a_window_nobody_touched_reports_nothing(db_session):
     assert digest.new_modules == []
     assert digest.changed_modules == []
     assert digest.total_delta == 0
+
+
+@pytest.mark.asyncio
+async def test_the_digest_knows_the_store_of_each_module_once_there_are_several(db_session):
+    anchor = _anchor(36920)
+    modules = [await _make_module(db_session, f"{store}-{anchor.microsecond}") for store in ("a", "b")]
+    db_session.add_all([_snapshot(module.id, anchor, {}) for module in modules])
+    await db_session.commit()
+
+    digest = await get_fleet_digest(db_session, anchor - timedelta(hours=1))
+
+    assert [digest.stores[module.id] for module in modules] == [module.repo_root for module in modules]
+
+    await db_session.execute(delete(Module).where(Module.id.in_([module.id for module in modules])))
+    await db_session.commit()
