@@ -13,9 +13,9 @@ def _write_module(module_dir: Path, name: str, menu_title: str) -> None:
         f'<?xml version="1.0"?><config><module name="{name}" /></config>', encoding="utf-8"
     )
     (module_dir / "etc" / "adminhtml" / "menu.xml").write_text(
-        '<?xml version="1.0"?><menu>'
+        '<?xml version="1.0"?><config><menu>'
         f'<add id="shared_menu_item" title="{menu_title}"/>'
-        "</menu>",
+        "</menu></config>",
         encoding="utf-8",
     )
 
@@ -62,7 +62,7 @@ async def test_scan_does_not_flag_distinct_menu_item_ids(tmp_path: Path, db_sess
         '<?xml version="1.0"?><config><module name="Vendor_B" /></config>', encoding="utf-8"
     )
     (repo_root / "app" / "code" / "Vendor" / "B" / "etc" / "adminhtml" / "menu.xml").write_text(
-        '<?xml version="1.0"?><menu><add id="distinct_menu_item" title="Menu B"/></menu>',
+        '<?xml version="1.0"?><config><menu><add id="distinct_menu_item" title="Menu B"/></menu></config>',
         encoding="utf-8",
     )
 

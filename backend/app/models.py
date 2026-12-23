@@ -438,10 +438,8 @@ class ModuleWidget(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
-    # No area column, unlike ModuleRoute -- Magento merges
-    # view/{base,frontend,adminhtml}/widget.xml declarations into one
-    # global id namespace regardless of which view dir they came from, so
-    # area isn't part of the conflict key here.
+    # No area column, unlike ModuleRoute -- Magento merges every etc/widget.xml
+    # into one global id namespace.
     widget_id: Mapped[str] = mapped_column(Text, index=True)
     class_name: Mapped[str] = mapped_column(Text)
 

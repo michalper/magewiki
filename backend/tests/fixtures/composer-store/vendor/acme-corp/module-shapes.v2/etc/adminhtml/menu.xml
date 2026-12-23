@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<config>
+    <menu>
+        <add id="Acme_Shapes::shapes" title="Shapes" module="Acme_Shapes" sortOrder="10" resource="Acme_Shapes::things"/>
+        <add id="Acme_Shapes::list" title="All shapes" module="Acme_Shapes" parent="Acme_Shapes::shapes" sortOrder="20" resource="Acme_Shapes::things"/>
+    </menu>
+</config>

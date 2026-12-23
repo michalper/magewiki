@@ -12,8 +12,7 @@ def _write_module(module_dir: Path, name: str, widget_class: str) -> None:
     (module_dir / "etc" / "module.xml").write_text(
         f'<?xml version="1.0"?><config><module name="{name}" /></config>', encoding="utf-8"
     )
-    (module_dir / "view" / "base").mkdir(parents=True)
-    (module_dir / "view" / "base" / "widget.xml").write_text(
+    (module_dir / "etc" / "widget.xml").write_text(
         '<?xml version="1.0"?><widgets>'
         f'<widget id="shared_widget" class="{widget_class}"/>'
         "</widgets>",
@@ -62,8 +61,7 @@ async def test_scan_does_not_flag_distinct_widget_ids(tmp_path: Path, db_session
     (repo_root / "app" / "code" / "Vendor" / "B" / "etc" / "module.xml").write_text(
         '<?xml version="1.0"?><config><module name="Vendor_B" /></config>', encoding="utf-8"
     )
-    (repo_root / "app" / "code" / "Vendor" / "B" / "view" / "base").mkdir(parents=True)
-    (repo_root / "app" / "code" / "Vendor" / "B" / "view" / "base" / "widget.xml").write_text(
+    (repo_root / "app" / "code" / "Vendor" / "B" / "etc" / "widget.xml").write_text(
         '<?xml version="1.0"?><widgets><widget id="distinct_widget" class="Vendor\\B\\Block\\Widget\\Sample"/></widgets>',
         encoding="utf-8",
     )

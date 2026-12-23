@@ -14,9 +14,8 @@ class WidgetRow:
 def detect_widget_id_conflicts(widgets: list[WidgetRow]) -> list[tuple[int, QualityFinding]]:
     """Cross-module widget.xml conflicts: two or more modules declaring a
     <widget> with the exact same id. Real impact, not theoretical -- Magento
-    merges every installed module's widget declarations into one table by id
-    (regardless of which view/{base,frontend,adminhtml}/widget.xml file they
-    came from), so a duplicate id is genuinely ambiguous, same risk class as
+    merges every installed module's widget declarations into one table by id,
+    so a duplicate id is genuinely ambiguous, same risk class as
     a duplicate indexer.xml id -- see indexer_conflicts.py's docstring for the
     identical reasoning. The id itself is the whole conflict signal;
     same-author restatement of the identical id is not flagged.

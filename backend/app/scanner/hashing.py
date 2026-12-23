@@ -13,6 +13,12 @@ from app.scanner.discovery import is_safe_to_read, walk_module_source_files
 # build_module_synthesis_prompt) never gets regenerated to reflect a fact that
 # *did* get persisted. A new fact source added in a later phase belongs in
 # both places, and in orchestrator.py's Phase A in the same change.
+#
+# Deliberately not hashed: files support for which came after stores had already
+# been analyzed (layout, extension_attributes.xml, di.xml/events.xml of an area,
+# etc/widget.xml). Each hashed file is a paid LLM analysis, so adding one here
+# re-analyzes every module that has it. Their facts are re-read on every scan
+# anyway and reach the next synthesis.
 _FIXED_FILES = (
     "etc/module.xml",
     "composer.json",
@@ -31,9 +37,6 @@ _FIXED_FILES = (
     "etc/mview.xml",
     "etc/frontend/routes.xml",
     "etc/adminhtml/routes.xml",
-    "view/base/widget.xml",
-    "view/frontend/widget.xml",
-    "view/adminhtml/widget.xml",
     "etc/adminhtml/menu.xml",
     "etc/cache.xml",
 )

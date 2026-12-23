@@ -33,7 +33,9 @@ from app.models import (
     ModuleEmailTemplate,
     ModuleExtensionAttribute,
     ModuleIndexer,
+    ModuleMenuItem,
     ModuleMview,
+    ModuleWidget,
     WebapiRoute,
 )
 from app.scanner.orchestrator import scan_repository
@@ -67,6 +69,8 @@ TRUTH: dict[Any, Callable[[Path], int]] = {
     AclResource: _count("etc/acl.xml", xpath=".//resource"),
     ModuleIndexer: _count("etc/indexer.xml", xpath="indexer"),
     ModuleMview: _count("etc/mview.xml", xpath="view"),
+    ModuleMenuItem: _count("etc/adminhtml/menu.xml", xpath=".//add"),
+    ModuleWidget: _count("etc/widget.xml", xpath=".//widget"),
     ModuleCacheType: _count("etc/cache.xml", xpath="type"),
     ModuleEmailTemplate: _count("etc/email_templates.xml", xpath="template"),
     ModuleExtensionAttribute: _count("etc/extension_attributes.xml", xpath=".//attribute"),

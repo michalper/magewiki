@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<widgets>
+    <widget id="acme_shapes_list" class="Acme\Shapes\Block\Widget\ShapeList">
+        <label translate="true">Shapes</label>
+    </widget>
+</widgets>

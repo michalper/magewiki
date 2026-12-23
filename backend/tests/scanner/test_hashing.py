@@ -80,9 +80,6 @@ def test_compute_module_file_hashes_includes_every_structural_fact_file_when_pre
         "etc/mview.xml",
         "etc/frontend/routes.xml",
         "etc/adminhtml/routes.xml",
-        "view/base/widget.xml",
-        "view/frontend/widget.xml",
-        "view/adminhtml/widget.xml",
         "etc/adminhtml/menu.xml",
         "etc/cache.xml",
     )
