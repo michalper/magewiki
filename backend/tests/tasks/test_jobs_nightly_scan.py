@@ -173,3 +173,31 @@ async def test_nightly_scan_all_survives_a_failure_while_retrying_failed_modules
 
     await db_session.execute(delete(Module).where(Module.repo_root == repo))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_one_outage_counts_as_one_failure_however_many_files_it_hits(db_session):
+    """Each failed file used to count as a failure of its own, so an outage
+    hitting three files at once left nothing for the nightly retry."""
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, f"/tmp/nightly-test-outage-{suffix}", f"Outage_{suffix}")
+    module.state = "analyzing"
+    await db_session.commit()
+
+    async def fail_five_jobs():
+        for _ in range(5):
+            with pytest.raises(RuntimeError):
+                async with jobs_module.fail_module_on_error(module.id, module.current_hash):
+                    raise RuntimeError("provider down")
+        await db_session.refresh(module)
+
+    await fail_five_jobs()
+    assert (module.state, module.retry_count) == ("failed", 1)
+
+    module.state = "analyzing"  # what resume_modules does before the next run
+    await db_session.commit()
+    await fail_five_jobs()
+    assert (module.state, module.retry_count) == ("failed", 2)
+
+    await db_session.delete(module)
+    await db_session.commit()

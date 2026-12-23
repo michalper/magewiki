@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.analyzer.budget import is_budget_exceeded, pause_module_for_budget
@@ -90,6 +90,11 @@ async def fail_module_on_error(module_id: int, module_current_hash: str) -> Asyn
     a superseded scan generation that fails AFTER a newer scan has already
     finished would overwrite the new generation's healthy state with this old
     generation's failure.
+
+    retry_count counts failed runs, not failed jobs: every file of a module is
+    its own job, so one provider outage would otherwise use up all nightly
+    retries (see nightly_scan_all) at once. Each new run moves the module out of
+    "failed" first, so only the first failing job of a run counts.
     """
     try:
         yield
@@ -98,7 +103,11 @@ async def fail_module_on_error(module_id: int, module_current_hash: str) -> Asyn
             await session.execute(
                 update(Module)
                 .where(Module.id == module_id, Module.current_hash == module_current_hash)
-                .values(state="failed", retry_count=Module.retry_count + 1, last_error=str(exc))
+                .values(
+                    state="failed",
+                    retry_count=case((Module.state == "failed", Module.retry_count), else_=Module.retry_count + 1),
+                    last_error=str(exc),
+                )
             )
             await session.commit()
         raise
