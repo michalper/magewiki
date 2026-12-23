@@ -1,3 +1,5 @@
+import pytest
+
 from app.scanner.secrets_scanner import scan_hardcoded_secrets
 
 
@@ -49,3 +51,56 @@ def test_scan_hardcoded_secrets_ignores_placeholders():
 
 def test_scan_hardcoded_secrets_with_no_secrets():
     assert scan_hardcoded_secrets({"Clean.php": b"<?php\nclass Clean {}\n"}) == []
+
+
+_VALUE = "Zx9" + "QpL2mN8vR4tW7"  # assembled, so secret scanners leave this file alone
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"$config = ['api_key' => '{_VALUE}'];",
+        f'$config = ["password" => "{_VALUE}"];',
+        f"$dbPassword = '{_VALUE}';",
+        f"const SECRET_KEY = '{_VALUE}';",
+        f"define('API_KEY', '{_VALUE}');",
+        "$password = 'MyRealLatestPassw0rd';",
+    ],
+)
+def test_scan_hardcoded_secrets_detects_every_common_way_to_write_one(line: str):
+    findings = scan_hardcoded_secrets({"Config.php": f"<?php\n{line}\n".encode()})
+
+    assert [f.line for f in findings] == [2]
+    assert _VALUE not in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "$labels = ['password' => 'Current Password', 'token' => 'access_token_label'];",
+        "const XML_PATH_API_KEY = 'payment/acme/api_key';",
+        "$map = ['token' => 'oauth2_token_v2'];",
+        "$password = 'test1234';",
+        "$url = 'https://example.com/?token=' . $token . '&page=1';",
+        "const APIKEY = 'apikey';",
+    ],
+)
+def test_scan_hardcoded_secrets_ignores_names_labels_and_paths(line: str):
+    assert scan_hardcoded_secrets({"Config.php": f"<?php\n{line}\n".encode()}) == []
+
+
+def test_scan_hardcoded_secrets_reads_default_settings_in_config_xml():
+    source = (
+        "<config><default><payment><acme>\n"
+        "<api_key>payment/acme</api_key><title>Acme 2000 Payments</title>\n"
+        f"<client_secret>{_VALUE}</client_secret>\n"
+        "</acme></payment></default></config>"
+    )
+    findings = scan_hardcoded_secrets({"etc/config.xml": source.encode()})
+    assert [(f.line, f.file_path) for f in findings] == [(3, "etc/config.xml")]
+
+
+def test_scan_hardcoded_secrets_reports_only_branded_keys_in_tests():
+    source = f"<?php\n$password = '{_VALUE}';\n$key = 'AKIAABCDEFGHIJKLMNOP';\n"
+    findings = scan_hardcoded_secrets({"Test/Unit/FooTest.php": source.encode()})
+    assert [f.line for f in findings] == [3]

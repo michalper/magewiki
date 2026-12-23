@@ -60,7 +60,7 @@ from app.scanner.db_schema_conflicts import DbColumnRow, detect_db_schema_confli
 from app.scanner.db_schema_xml import parse_db_schema_xml
 from app.scanner.deprecated_scanner import scan_deprecated_annotations
 from app.scanner.di_xml import parse_di_xml
-from app.scanner.discovery import find_modules, read_module_source_files
+from app.scanner.discovery import find_modules, is_safe_to_read, read_module_source_files
 from app.scanner.dto import (
     AclResourceEntry,
     CacheTypeEntry,
@@ -170,7 +170,6 @@ class ScanAlreadyInProgressError(RuntimeError):
 _FILE_HASH_DEPENDENT_CHECK_TYPES = (
     "composer_completeness",
     "deprecated_annotation",
-    "hardcoded_secret",
     "phpstan_error",
     "phpmd_issue",
     "phpcs_violation",
@@ -187,7 +186,7 @@ _FILE_HASH_DEPENDENT_CHECK_TYPES = (
     "phpunit_failure",
     # A module's own Controller/Adminhtml classes and their extends/implements/
     # consts are purely a function of its own PHP files, same reason as
-    # deprecated_annotation/hardcoded_secret above.
+    # deprecated_annotation above.
     "missing_acl",
 )
 
@@ -1615,7 +1614,14 @@ async def _persist_module(
         module.phpunit_tests_failed = phpunit_result.tests_failed
         module.phpunit_coverage_percent = phpunit_result.coverage_percent
 
-    quality_findings = [*session_findings, *php_findings]
+    # On every scan, changed files or not: it only runs regexes over sources that
+    # are already in memory, etc/config.xml isn't hashed, and an unchanged module
+    # should benefit from a better pattern too.
+    config_xml = pm.discovered.root / "etc" / "config.xml"
+    secret_sources = dict(php_sources)
+    if config_xml.is_file() and is_safe_to_read(config_xml):
+        secret_sources["etc/config.xml"] = await asyncio.to_thread(config_xml.read_bytes)
+    quality_findings = [*session_findings, *php_findings, *scan_hardcoded_secrets(secret_sources)]
     if skip_file_hash_dependent_checks:
         rerun = php_tools - set(php_checks_not_run)
         if rerun:
@@ -1632,7 +1638,6 @@ async def _persist_module(
                 pm.composer.license if pm.composer else None, settings.license_risk_prefix_tuple
             ),
             *scan_deprecated_annotations(php_sources),
-            *scan_hardcoded_secrets(php_sources),
             *find_missing_acl(classes),
         ]
     for finding in quality_findings:
