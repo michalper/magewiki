@@ -5256,6 +5256,11 @@ loses Redis, so a short Redis restart used to end the worker for good while
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
 
+**Job locks are renewed, not long (recorded 2026-12-24):** arq locks every running
+job for the longest timeout of any job. With the 4-hour scan timeout, all jobs of a
+killed worker waited 4 hours and `resume-stuck` re-queued them without effect. The
+worker now locks a job for 5 minutes and renews the lock while the job runs.
+
 **Class names lose their leading backslash when read (recorded 2026-12-24):**
 `di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.
 Stored as written, the name matched neither `php_classes` nor other modules, so
