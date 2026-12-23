@@ -30,7 +30,7 @@ def _cls(
 
 
 def test_flags_an_admin_controller_with_no_parent_and_no_admin_resource():
-    findings = find_missing_acl([_cls("Index")])
+    findings = find_missing_acl([_cls("Index", implements=["HttpGetActionInterface"])])
 
     assert len(findings) == 1
     assert findings[0].check_type == "missing_acl"
@@ -119,7 +119,7 @@ def test_flags_correctly_when_the_same_parent_is_reachable_via_two_paths():
     # crash or loop) and flag Index, exercising the `seen` dedup that skips
     # Common's second, already-visited occurrence instead of re-walking it.
     classes = [
-        _cls("Common", kind="interface"),
+        _cls("Common", kind="interface", extends=["\\Magento\\Framework\\App\\ActionInterface"]),
         _cls("InterfaceA", kind="interface", extends=["Common"]),
         _cls("InterfaceB", kind="interface", extends=["Common"]),
         _cls("Index", implements=["InterfaceA", "InterfaceB"]),
@@ -127,3 +127,13 @@ def test_flags_correctly_when_the_same_parent_is_reachable_via_two_paths():
     findings = find_missing_acl(classes)
     assert len(findings) == 1
     assert findings[0].file_path == _ADMIN_PATH
+
+
+def test_does_not_flag_a_helper_that_is_not_an_action():
+    # Magento refuses to dispatch a class that isn't an action, so it has no URL.
+    assert find_missing_acl([_cls("Builder")]) == []
+
+
+def test_a_magento_action_interface_does_not_make_an_outside_parent_known():
+    classes = [_cls("Save", extends=["\\Magento\\Backend\\App\\Action"], implements=["HttpPostActionInterface"])]
+    assert find_missing_acl(classes) == []
