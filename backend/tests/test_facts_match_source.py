@@ -105,6 +105,25 @@ async def test_stored_facts_match_a_composer_style_store(db_session):
     assert await _differences(db_session, COMPOSER_STORE.resolve(), TRUTH) == {}
 
 
+@pytest.mark.asyncio
+async def test_class_names_are_stored_without_a_leading_backslash(db_session):
+    # composer-store's admin area writes them as \\Vendor\\Thing, as many modules do.
+    await scan_repository(str(COMPOSER_STORE), db_session)
+
+    for column in (
+        DiPreference.for_type,
+        DiPreference.preference_type,
+        DiPlugin.intercepted_type,
+        DiPlugin.plugin_class,
+        DiVirtualType.name,
+        DiVirtualType.virtual_type,
+        EventObserver.observer_class,
+    ):
+        names = (await db_session.scalars(select(column))).all()
+        assert names
+        assert [name for name in names if name.startswith("\\")] == [], column
+
+
 @requires_magento_fixture
 @pytest.mark.asyncio
 async def test_stored_facts_match_a_real_magento(db_session):

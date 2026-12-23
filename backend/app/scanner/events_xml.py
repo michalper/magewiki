@@ -2,7 +2,7 @@ from pathlib import Path
 
 from app.scanner.di_xml import CONFIG_AREAS
 from app.scanner.dto import EventObserverEntry
-from app.scanner.xml_parse_utils import parse_xml_root
+from app.scanner.xml_parse_utils import class_attribute, parse_xml_root
 
 
 def parse_module_events(etc: Path) -> list[EventObserverEntry]:
@@ -25,7 +25,7 @@ def parse_events_xml(path: Path, area: str = "global") -> list[EventObserverEntr
             continue
         for observer_el in event_el.findall("observer"):
             observer_name = observer_el.get("name")
-            observer_class = observer_el.get("instance")
+            observer_class = class_attribute(observer_el, "instance")
             if not observer_name or not observer_class:
                 continue
             entries.append(

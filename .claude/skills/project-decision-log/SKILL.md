@@ -5255,3 +5255,10 @@ loses Redis, so a short Redis restart used to end the worker for good while
 - **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
+
+**Class names lose their leading backslash when read (recorded 2026-12-24):**
+`di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.
+Stored as written, the name matched neither `php_classes` nor other modules, so
+removal impact, the dependency graph, cleanup candidates and conflicts missed the
+relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
+class names use `class_attribute()`. Existing rows are corrected by the next scan.
