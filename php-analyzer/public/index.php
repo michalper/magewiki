@@ -133,7 +133,8 @@ function neon_quote(string $value): string
 const PHP_VERSION_IDS = ['php83' => 80300, 'php84' => 80400, 'php85' => 80500];
 
 function _run_phpstan_with_bootstrap(
-    string $root, string $modulePath, string $magentoRoot, string $autoloadFile, string $phpBinary
+    string $root, string $modulePath, string $magentoRoot, string $autoloadFile, string $phpBinary,
+    array $skipFiles = []
 ): ?array {
     $overlayPath = tempnam(sys_get_temp_dir(), 'phpstan_overlay_') . '.neon';
     $phpVersionId = PHP_VERSION_IDS[$phpBinary] ?? PHP_VERSION_IDS['php84'];
@@ -149,7 +150,8 @@ function _run_phpstan_with_bootstrap(
         // different concern than the production code these findings are about,
         // and made up 10204 of 11788 findings on a real 828-class module.
         "    excludePaths:\n        - " . neon_quote($modulePath . '/vendor/*') . "\n" .
-        "        - " . neon_quote($modulePath . '/Test/*') . "\n"
+        "        - " . neon_quote($modulePath . '/Test/*') . "\n" .
+        implode('', array_map(fn (string $file): string => '        - ' . neon_quote($file) . "\n", $skipFiles))
     );
     try {
         $result = run_command([
@@ -196,7 +198,8 @@ function run_phpstan(string $root, string $modulePath, string $magentoRoot, stri
     $noopAutoload = $root . '/noop-autoload.php';
     $preferredAutoload = is_file($realAutoload) ? $realAutoload : $noopAutoload;
 
-    $data = _run_phpstan_with_bootstrap($root, $modulePath, $magentoRoot, $preferredAutoload, $phpBinary);
+    $usedAutoload = $preferredAutoload;
+    $data = _run_phpstan_with_bootstrap($root, $modulePath, $magentoRoot, $usedAutoload, $phpBinary);
     if ($data === null && $preferredAutoload !== $noopAutoload) {
         // The real autoloader can fail outright — most commonly, the scanned
         // module's own composer.json declares a PHP version requirement this
@@ -208,9 +211,23 @@ function run_phpstan(string $root, string $modulePath, string $magentoRoot, stri
         // methods, ObjectManager type hints) and the custom stub still apply,
         // just without real-class resolution — degraded, not zero, findings,
         // for a module whose PHP requirement doesn't match this sidecar's.
-        $data = _run_phpstan_with_bootstrap($root, $modulePath, $magentoRoot, $noopAutoload, $phpBinary);
+        $usedAutoload = $noopAutoload;
+        $data = _run_phpstan_with_bootstrap($root, $modulePath, $magentoRoot, $usedAutoload, $phpBinary);
     }
     $data = require_report($data, 'phpstan');
+    // One file with a syntax error makes PHPStan report that error and nothing
+    // about the other files. Analyse those again without it.
+    $brokenFiles = array_keys(array_filter(
+        $data['files'] ?? [],
+        fn (array $info): bool => in_array('phpstan.parse', array_column($info['messages'] ?? [], 'identifier'), true)
+    ));
+    if ($brokenFiles !== []) {
+        // null when no other file is left; the syntax errors are then the whole answer.
+        $rest = _run_phpstan_with_bootstrap(
+            $root, $modulePath, $magentoRoot, $usedAutoload, $phpBinary, $brokenFiles
+        );
+        $data['files'] += $rest['files'] ?? [];
+    }
     $findings = [];
     foreach (($data['files'] ?? []) as $file => $info) {
         foreach (($info['messages'] ?? []) as $message) {

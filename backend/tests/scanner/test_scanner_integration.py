@@ -468,6 +468,41 @@ async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
 
 
 @pytest.mark.asyncio
+async def test_an_outage_after_a_change_keeps_the_last_known_php_findings(tmp_path: Path, db_session, monkeypatch):
+    """Dropping them would look like the module got better."""
+    module_dir = tmp_path / "app" / "code" / "Acme" / "Pay"
+    (module_dir / "etc").mkdir(parents=True)
+    (module_dir / "etc" / "module.xml").write_text('<config><module name="Acme_Pay"/></config>')
+
+    def _finding(message: str) -> QualityFinding:
+        return QualityFinding(
+            check_type="phpstan_error", severity="warning", file_path=None, line=None, message=message
+        )
+
+    answers = [([_finding("old")], []), ([], ["phpstan"]), ([_finding("new")], [])]
+
+    async def fake_php_static(*args):
+        return answers.pop(0)
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+
+    seen = []
+    for version in range(3):
+        (module_dir / "Foo.php").write_text(f"<?php class Foo{version} {{}}")
+        await scan_repository(str(tmp_path), db_session)
+        messages = await db_session.scalars(
+            select(ModuleQualityFinding.message)
+            .join(Module, Module.id == ModuleQualityFinding.module_id)
+            .where(
+                Module.repo_root == str(tmp_path.resolve()), ModuleQualityFinding.check_type == "phpstan_error"
+            )
+        )
+        seen.append(messages.all())
+
+    assert seen == [["old"], ["old"], ["new"]]
+
+
+@pytest.mark.asyncio
 async def test_scan_repository_records_real_phpunit_results_when_executed(
     demo_store_path: Path, db_session, monkeypatch
 ):

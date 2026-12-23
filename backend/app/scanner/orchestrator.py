@@ -1360,7 +1360,15 @@ async def _persist_module(
                 )
             )
         else:
-            await session.execute(delete(ModuleQualityFinding).where(ModuleQualityFinding.module_id == module.id))
+            # The PHP tools' findings are replaced below, tool by tool, once each
+            # has answered: dropping them during an outage would show up as an
+            # improvement in the stats, the history and the digest.
+            await session.execute(
+                delete(ModuleQualityFinding).where(
+                    ModuleQualityFinding.module_id == module.id,
+                    ModuleQualityFinding.check_type.notin_(PHP_TOOL_CHECK_TYPES.values()),
+                )
+            )
         await session.execute(
             delete(ComposerPackageRequirement).where(ComposerPackageRequirement.module_id == module.id)
         )
@@ -1651,16 +1659,13 @@ async def _persist_module(
         module.phpunit_coverage_percent = phpunit_result.coverage_percent
 
     quality_findings = [*session_findings, *php_findings]
-    if skip_file_hash_dependent_checks:
-        rerun = php_tools - set(php_checks_not_run)
-        if rerun:
-            await session.execute(
-                delete(ModuleQualityFinding).where(
-                    ModuleQualityFinding.module_id == module.id,
-                    ModuleQualityFinding.check_type.in_([PHP_TOOL_CHECK_TYPES[tool] for tool in rerun]),
-                )
-            )
-    else:
+    answered = [PHP_TOOL_CHECK_TYPES[tool] for tool in php_tools - set(php_checks_not_run)]
+    await session.execute(
+        delete(ModuleQualityFinding).where(
+            ModuleQualityFinding.module_id == module.id, ModuleQualityFinding.check_type.in_(answered)
+        )
+    )
+    if not skip_file_hash_dependent_checks:
         quality_findings += [
             *composer_completeness_findings(pm.composer),
             *check_license_risk(
