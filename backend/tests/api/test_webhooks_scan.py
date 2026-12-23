@@ -66,6 +66,22 @@ async def test_webhook_scan_rejects_missing_signature(demo_store_path):
 
 
 @pytest.mark.asyncio
+async def test_webhook_scan_rejects_a_signature_with_non_ascii_characters():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/webhooks/scan", content=b"{}", headers={"X-Signature-256": "sha256=é".encode()})
+
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_webhook_scan_rejects_json_that_is_not_an_object():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/webhooks/scan", content=b"[]", headers={"X-Signature-256": _sign(b"[]")})
+
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_webhook_scan_rejects_a_missing_path():
     """payload.get("path") on untrusted JSON (unlike POST /scan[/stream]'s
     validated Pydantic field) can be None -- _validate_scan_path doesn't
