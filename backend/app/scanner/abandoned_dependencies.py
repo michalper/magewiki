@@ -55,13 +55,15 @@ def _latest_version_entry(package_name: str, data: dict[str, Any]) -> dict[str, 
 
 
 async def check_abandoned_outdated(
-    session: AsyncSession, requirements: dict[str, str]
+    session: AsyncSession, requirements: dict[str, str], unreachable: set[str] | None = None
 ) -> list[QualityFinding]:
     """Packagist's package-metadata (P2) API — shares the same cache table as
     the CVE check. Non-blocking: staleness/abandonment is tech debt, not a
     known vulnerability, matching v1's own severity judgment.
     """
-    data_by_package = await fetch_many_with_cache(session, list(requirements), _cache_key, _fetch_from_packagist)
+    data_by_package = await fetch_many_with_cache(
+        session, list(requirements), _cache_key, _fetch_from_packagist, unreachable
+    )
 
     findings: list[QualityFinding] = []
     for package_name, declared_constraint in requirements.items():

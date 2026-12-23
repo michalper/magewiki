@@ -44,9 +44,11 @@ async def test_a_failed_fetch_falls_back_to_the_expired_answer(db_session):
     async def failing_fetch(key):
         return None
 
-    result = await fetch_many_with_cache(db_session, [known, unknown], str, failing_fetch)
+    unreachable: set[str] = set()
+    result = await fetch_many_with_cache(db_session, [known, unknown], str, failing_fetch, unreachable)
 
     assert result == {known: {"old": True}}
+    assert unreachable == {unknown}
     # Still expired, so the next scan asks Packagist again.
     assert await get_cached(db_session, known) is None
 
