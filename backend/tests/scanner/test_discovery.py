@@ -231,3 +231,20 @@ def test_read_module_source_files_skips_a_file_that_vanishes_before_it_can_be_re
     sources = read_module_source_files(tmp_path)
 
     assert set(sources) == {"Good.php"}
+
+
+def test_find_modules_ignores_the_fixture_modules_in_magentos_own_test_suites(tmp_path: Path):
+    package = tmp_path / "vendor" / "magento" / "magento2-base"
+    for module in (
+        "vendor/acme/module-real",
+        "vendor/acme/tests",  # a package may be called that; only dev/tests is Magento's
+        str((package / "dev/tests/integration/testsuite/Magento/FirstModule").relative_to(tmp_path)),
+        str((package / "dev/tests/api-functional/_files/Magento/TestModule1").relative_to(tmp_path)),
+        "vendor/acme/library/Test/_files/Module",
+    ):
+        (tmp_path / module / "etc").mkdir(parents=True)
+        (tmp_path / module / "etc" / "module.xml").write_text('<config><module name="X_Y"/></config>')
+
+    found = sorted(str(m.relative_path) for m in find_modules(tmp_path))
+
+    assert found == ["vendor/acme/module-real", "vendor/acme/tests"]
