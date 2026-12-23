@@ -5167,3 +5167,27 @@ artificial delays, not by reading code or by the existing tests.
   lookup, and its test, assumed `""`, so the gate always passed for such repos.
 - **Left alone on purpose:** 500 instead of 404/422 for hand-made requests (an id
   above int32, a NUL byte in a search, a signed webhook with an array body).
+
+**PHP checks that silently checked nothing, and two outage bugs (recorded
+2026-12-23):** found by running the app against the real php-analyzer sidecar and
+simulated outages.
+
+- **PHPStan and Rector skipped every module under a store's `vendor/`.** Their
+  exclude was a bare `*/vendor/*`, which also matches the module's own absolute
+  path. All excludes are now anchored to the module (`$modulePath/vendor/*`).
+  The fixtures only had modules in `app/code`, so nothing caught it;
+  `Acme_VendorInstalled` in conflict-store now does.
+- **Escaping differs per tool.** PHPMD (PDepend's `ExcludePathFilter`) quotes the
+  pattern itself, so quoting it first makes it match nothing for a path with a
+  `-` or `.`. phpcs does not quote, so there it is required.
+- **No answer is not an empty answer.** A tool that is down, times out or leaves
+  no readable report used to be stored as "no findings", and the unchanged-files
+  skip kept it that way for good. It now goes to `modules.php_checks_not_run`,
+  is shown on the module page and in the scan warnings, and exactly those tools
+  run again on the next scan. A module without PHP files is a real empty answer.
+  Migration 0057 marks the modules that may hold a false clean result, so they
+  are checked once more (no LLM calls).
+- **`retry_count` counts failed runs, not failed files.** Otherwise one LLM
+  outage used up all nightly retries of any module with three or more files.
+- **An expired Packagist answer is used when the refresh fails.** Dropping it hid
+  known CVEs during an outage and alerted about them again as new afterwards.

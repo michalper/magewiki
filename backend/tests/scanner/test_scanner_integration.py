@@ -420,7 +420,8 @@ async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
     asked_for: list[set[str]] = []
     static_answers = [
         ([_finding("phpcs_violation", "first run")], ["phpstan"]),
-        ([_finding("phpstan_error", "second run")], []),
+        ([], ["phpstan"]),
+        ([_finding("phpstan_error", "third run")], []),
     ]
     unit_answers = [
         (TestExecutionResult(executed=False, not_run=True), []),
@@ -445,9 +446,16 @@ async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
     second = await scan_repository(repo_root, db_session)
     await db_session.refresh(module)
     assert asked_for[1] == {"phpstan", "phpunit"}
+    assert module.php_checks_not_run == ["phpstan"]
+    assert module.phpunit_tests_run == 3
+    assert any("PHP checks (phpstan) gave no result" in w for w in second.warnings)
+
+    third = await scan_repository(repo_root, db_session)
+    await db_session.refresh(module)
+    assert asked_for[2] == {"phpstan"}
     assert module.php_checks_not_run == []
     assert module.phpunit_tests_run == 3
-    assert not any("PHP checks" in w for w in second.warnings)
+    assert not any("PHP checks" in w for w in third.warnings)
     messages = set(
         await db_session.scalars(
             select(ModuleQualityFinding.message).where(
@@ -456,7 +464,7 @@ async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
             )
         )
     )
-    assert messages == {"first run", "second run"}
+    assert messages == {"first run", "third run"}
 
 
 @pytest.mark.asyncio
