@@ -46,7 +46,9 @@ async def fetch_many_with_cache(
     not itself touch `session`), (3) sequential cache writes for what was just
     fetched (a miss that still comes back None — an HTTP error — isn't
     cached, only a real response is; a fetch_one may turn a 404 into an empty
-    response to have it cached). Shared by every Packagist-backed check
+    response to have it cached). When the fetch fails, an expired cached answer
+    is used as is: day-old data beats none, which would drop known CVEs from the
+    results until Packagist is back and then alert about them as new. Shared by every Packagist-backed check
     (security advisories, abandoned/outdated) so this caching/concurrency
     shape lives in one place instead of being copy-pasted per check.
     """
@@ -65,5 +67,7 @@ async def fetch_many_with_cache(
             if data is not None:
                 await set_cached(session, cache_key(key), data)
                 data_by_key[key] = data
+            elif (expired := await session.get(PackagistCache, cache_key(key))) is not None:
+                data_by_key[key] = expired.response_json
 
     return data_by_key
