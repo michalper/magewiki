@@ -3,7 +3,7 @@ import re
 from tree_sitter import Node
 
 from app.scanner.dto import QualityFinding
-from app.scanner.php_parser import node_text, parse_php
+from app.scanner.php_parser import find_all, node_text, parse_php
 
 _DEPRECATED_RE = re.compile(r"@deprecated\b", re.IGNORECASE)
 
@@ -28,27 +28,22 @@ def _scan_source(source: bytes, relative_file_path: str) -> list[QualityFinding]
     tree = parse_php(source)
     findings: list[QualityFinding] = []
 
-    def walk(node: Node) -> None:
-        for child in node.children:
-            if child.type in _DECLARATION_TYPES:
-                comment = child.prev_sibling
-                if (
-                    comment is not None
-                    and comment.type == "comment"
-                    and _DEPRECATED_RE.search(node_text(comment, source))
-                ):
-                    findings.append(
-                        QualityFinding(
-                            check_type="deprecated_annotation",
-                            severity="warning",
-                            file_path=relative_file_path,
-                            line=child.start_point[0] + 1,
-                            message=f"@deprecated: {_symbol_name(child, source)}",
-                        )
-                    )
-            walk(child)
-
-    walk(tree.root_node)
+    for declaration in find_all(tree.root_node, _DECLARATION_TYPES):
+        comment = declaration.prev_sibling
+        if (
+            comment is not None
+            and comment.type == "comment"
+            and _DEPRECATED_RE.search(node_text(comment, source))
+        ):
+            findings.append(
+                QualityFinding(
+                    check_type="deprecated_annotation",
+                    severity="warning",
+                    file_path=relative_file_path,
+                    line=declaration.start_point[0] + 1,
+                    message=f"@deprecated: {_symbol_name(declaration, source)}",
+                )
+            )
     return findings
 
 
