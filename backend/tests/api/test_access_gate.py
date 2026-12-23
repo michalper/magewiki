@@ -51,6 +51,13 @@ async def test_chat_rejects_wrong_token():
 
 
 @pytest.mark.asyncio
+async def test_chat_rejects_a_token_with_non_ascii_characters():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/chat", json={}, headers={"X-Access-Token": "é".encode()})
+    assert response.status_code == 401
+
+
+@pytest.mark.asyncio
 async def test_chat_accepts_correct_token(monkeypatch):
     async def fake_run_agent(session, messages, audience):
         yield {"event": "done", "usage": {}}

@@ -21,7 +21,8 @@ def _verify_signature(raw_body: bytes, signature_header: str | None) -> bool:
         return False
     expected = hmac.new(settings.webhook_hmac_secret.encode(), raw_body, hashlib.sha256).hexdigest()
     provided = signature_header.removeprefix("sha256=")
-    return hmac.compare_digest(expected, provided)
+    # As bytes: compare_digest raises on a str with non-ASCII characters.
+    return hmac.compare_digest(expected.encode(), provided.encode())
 
 
 @router.post("/webhooks/scan", response_model=WebhookScanResponse, status_code=202)
@@ -39,7 +40,7 @@ async def webhook_scan(request: Request) -> WebhookScanResponse:
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail="invalid JSON body") from exc
 
-    path = payload.get("path")
+    path = payload.get("path") if isinstance(payload, dict) else None
     # Untrusted JSON, unlike POST /scan[/stream]'s validated Pydantic field -- path
     # may be missing/empty/not a string. is_within_scan_roots fails closed (returns
     # False, not a TypeError) for a non-string value, so _validate_scan_path below
