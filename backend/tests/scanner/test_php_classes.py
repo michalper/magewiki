@@ -308,3 +308,12 @@ def test_entry_from_dict_defaults_constructor_dependencies_for_an_old_cache_entr
     data = entry_to_dict(entry)
     del data["constructor_dependencies"]
     assert entry_from_dict(data).constructor_dependencies == []
+
+
+def test_an_expression_nested_deeper_than_pythons_recursion_limit_is_parsed():
+    deep = "(" * 3000 + "1" + ")" * 3000
+    source = f"<?php\nnamespace A;\nclass Foo {{ public function bar() {{ return {deep}; }} }}\nclass Baz {{}}\n"
+
+    entries = parse_php_source(source.encode(), "Foo.php")
+
+    assert [(e.fqcn, [m.name for m in e.methods]) for e in entries] == [("A\\Foo", ["bar"]), ("A\\Baz", [])]

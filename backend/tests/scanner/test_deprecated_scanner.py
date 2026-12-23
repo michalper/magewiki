@@ -44,3 +44,10 @@ def test_scan_deprecated_annotations_flags_a_deprecated_method():
 
 def test_scan_deprecated_annotations_with_no_annotations():
     assert scan_deprecated_annotations({"Clean.php": b"<?php\nclass Clean {}\n"}) == []
+
+
+def test_scan_deprecated_annotations_survives_very_deep_nesting():
+    deep = "(" * 3000 + "1" + ")" * 3000
+    source = f"<?php\nclass Foo {{\n function a() {{ return {deep}; }}\n /** @deprecated */\n function b() {{}}\n}}\n"
+
+    assert [f.line for f in scan_deprecated_annotations({"Foo.php": source.encode()})] == [5]

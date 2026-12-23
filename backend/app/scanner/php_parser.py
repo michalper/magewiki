@@ -14,13 +14,14 @@ def node_text(node: Node, source: bytes) -> str:
 
 
 def find_all(node: Node, types: set[str]) -> list[Node]:
+    """Every node of the given types, in document order. A stack instead of
+    recursion: generated code can nest an expression deeper than Python's
+    recursion limit, which used to drop the whole module."""
     acc: list[Node] = []
-    _find_all(node, types, acc)
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if current.type in types:
+            acc.append(current)
+        stack.extend(reversed(current.children))
     return acc
-
-
-def _find_all(node: Node, types: set[str], acc: list[Node]) -> None:
-    if node.type in types:
-        acc.append(node)
-    for child in node.children:
-        _find_all(child, types, acc)

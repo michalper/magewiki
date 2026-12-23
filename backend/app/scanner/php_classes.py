@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
@@ -63,29 +64,29 @@ def _collect_namespaced_declarations(
     """
     results: list[tuple[Node, str | None, dict[str, str]]] = []
 
-    def walk(nodes: list[Node], current_ns: str | None, current_uses: dict[str, str]) -> None:
-        ns = current_ns
-        uses = current_uses
-        for node in nodes:
-            if node.type == "namespace_definition":
-                name = _namespace_name(node, source)
-                body = node.child_by_field_name("body")
-                if body is not None:
-                    # Braced: scoped to this block only, siblings after it keep `ns`.
-                    walk(list(body.children), name, {})
-                else:
-                    # Semicolon style: applies to subsequent siblings.
-                    ns = name
-                    uses = {}
-                continue
-            if node.type == "namespace_use_declaration":
-                _add_use_declaration(node, source, uses)
-                continue
+    # One entry per open nesting level: (its remaining nodes, namespace, imports).
+    # Not recursive for the same reason as find_all().
+    levels: list[tuple[Iterator[Node], str | None, dict[str, str]]] = [(iter(root.children), None, {})]
+    while levels:
+        nodes, ns, uses = levels[-1]
+        node = next(nodes, None)
+        if node is None:
+            levels.pop()
+        elif node.type == "namespace_definition":
+            name = _namespace_name(node, source)
+            body = node.child_by_field_name("body")
+            if body is not None:
+                # Braced: scoped to this block only, siblings after it keep `ns`.
+                levels.append((iter(body.children), name, {}))
+            else:
+                # Semicolon style: applies to subsequent siblings.
+                levels[-1] = (nodes, name, {})
+        elif node.type == "namespace_use_declaration":
+            _add_use_declaration(node, source, uses)
+        else:
             if node.type in _DECLARATION_TYPES:
                 results.append((node, ns, uses))
-            walk(list(node.children), ns, uses)
-
-    walk(list(root.children), None, {})
+            levels.append((iter(node.children), ns, uses))
     return results
 
 
