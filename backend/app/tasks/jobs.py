@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import case, delete, func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.analyzer.budget import is_budget_exceeded, pause_module_for_budget
@@ -171,42 +171,51 @@ async def analyze_file(
             )
             await session.execute(fa_stmt)
 
-            marked = await session.execute(
+            # Lock the module so that jobs finishing together count the
+            # outstanding files one after another: exactly one of them sees zero.
+            current = (
+                await session.execute(
+                    select(Module.current_hash, Module.state)
+                    .where(Module.id == module_id)
+                    .with_for_update(key_share=True)
+                )
+            ).one()
+            # Valid even if a newer scan has superseded this job: the content is
+            # the same, so the newer scan's job for this file has nothing to redo.
+            await session.execute(
                 update(FileHash)
                 .where(
                     FileHash.module_id == module_id,
                     FileHash.relative_path == relative_path,
                     FileHash.content_hash == content_hash,
-                    FileHash.analyzed.is_(False),
                 )
                 .values(analyzed=True)
-                .returning(FileHash.id)
             )
-            if marked.first() is None:
+            if current.current_hash != module_current_hash or current.state in ("embedding", "up_to_date"):
                 await session.commit()
-                return  # stale retry or superseded scan — nothing more to do
+                return  # superseded scan, or a duplicate job for a module already past analysis
 
+            # Counted from the files themselves, not decremented: a rescan can
+            # overlap with running jobs, and a counter that misses one step
+            # never reaches zero, leaving the module in "analyzing" for good.
+            remaining = await session.scalar(
+                select(func.count())
+                .select_from(FileHash)
+                .where(FileHash.module_id == module_id, FileHash.analyzed.is_(False))
+            )
             # Another file of this module may have failed or hit the budget while
             # this one was in flight. Keep that state while files are still
             # outstanding, or the nightly retry and resume-budget, which select
             # modules by state, would never pick the module up again.
-            next_state = case(
-                (
-                    Module.state.in_(("failed", "paused_budget")) & (Module.pending_file_count > 1),
-                    Module.state,
-                ),
-                else_="analyzing",
-            )
-            decremented = await session.execute(
+            keep_state = remaining and current.state in ("failed", "paused_budget")
+            await session.execute(
                 update(Module)
-                .where(Module.id == module_id, Module.current_hash == module_current_hash)
-                .values(pending_file_count=Module.pending_file_count - 1, state=next_state)
-                .returning(Module.pending_file_count)
+                .where(Module.id == module_id)
+                .values(pending_file_count=remaining, state=current.state if keep_state else "analyzing")
             )
-            row = decremented.first()
             await session.commit()
 
-            if row is not None and row.pending_file_count == 0:
+            if remaining == 0:
                 pool = await get_arq_pool()
                 await pool.enqueue_job(
                     "synthesize_module",

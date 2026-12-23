@@ -1297,7 +1297,6 @@ async def _persist_module(
         # DiPreference/DiPlugin/DiVirtualType/EventObserver/GraphQlField/CronJob are
         # deleted together with their reinsertion in _sync_module_children below,
         # not here.
-        await session.execute(delete(FileHash).where(FileHash.module_id == module.id))
         if diff.is_empty():
             # Nothing about this module's own files changed, so the checks
             # purely derived from them (composer-completeness, deprecated-
@@ -1383,21 +1382,23 @@ async def _persist_module(
     outcome.module_current_hash = new_current_hash
     outcome.pending_file_count = module.pending_file_count or 0
 
-    for relative_path, content_hash in new_hashes.items():
-        # An added/changed file always starts unanalyzed. An unchanged file
-        # carries forward whatever its *actual* previous analyzed status was
-        # — it may still be False if a prior analyze_file job was paused on
-        # budget and never completed; assuming True just because the content
-        # didn't change this scan would drop it from budget-resume requeueing
-        # forever (see cli.py's _run_resume_budget, which only requeues
-        # FileHash.analyzed.is_(False)).
-        analyzed = False if relative_path in added_or_changed else old_analyzed.get(relative_path, False)
+    # Only rows whose content actually changed are replaced. Unchanged files keep
+    # their row, and with it their analyzed flag: analyze_file jobs may be
+    # setting that flag while this scan runs, and rewriting the row from the
+    # snapshot read above would undo their work. Done after the flush, which locks
+    # the module row first -- the same order analyze_file takes its locks in.
+    stale_paths = diff.changed + diff.removed
+    if stale_paths:
+        await session.execute(
+            delete(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path.in_(stale_paths))
+        )
+    for relative_path in diff.added + diff.changed:
         session.add(
             FileHash(
                 module_id=module.id,
                 relative_path=relative_path,
-                content_hash=content_hash,
-                analyzed=analyzed,
+                content_hash=new_hashes[relative_path],
+                analyzed=False,
             )
         )
 
