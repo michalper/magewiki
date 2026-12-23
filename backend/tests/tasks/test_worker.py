@@ -6,14 +6,20 @@ from arq.worker import Worker
 
 from app.tasks.jobs import analyze_file, embed_chunks, scan_repository_job, synthesize_module
 from app.tasks.queue import get_arq_pool
-from app.tasks.worker import WorkerSettings
+from app.tasks.worker import SCAN_TIMEOUT_SECONDS, WorkerSettings
 
 
 def test_worker_settings_registers_every_job_function():
     pipeline = WorkerSettings.functions[:3]
     assert [f.coroutine for f in pipeline] == [analyze_file, synthesize_module, embed_chunks]
     assert all(f.keep_result_s == 0 for f in pipeline)
-    assert WorkerSettings.functions[3] is scan_repository_job
+    assert WorkerSettings.functions[3].coroutine is scan_repository_job
+
+
+def test_scans_are_not_cut_off_after_arqs_default_five_minutes():
+    nightly = next(cj for cj in WorkerSettings.cron_jobs if cj.coroutine.__name__ == "nightly_scan_all")
+    assert WorkerSettings.functions[3].timeout_s == nightly.timeout_s == SCAN_TIMEOUT_SECONDS
+    assert SCAN_TIMEOUT_SECONDS >= 60 * 60
 
 
 def test_worker_settings_registers_every_cron_job():
