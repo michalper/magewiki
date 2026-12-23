@@ -29,7 +29,7 @@ async def test_resume_failed_requeues_unanalyzed_files(demo_store_path: Path, db
     file_hash = await db_session.scalar(
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
-    expected_job_id = f"analyze:{module.id}:etc/module.xml:{file_hash.content_hash}"
+    expected_job_id = f"analyze:{module.id}:{module.current_hash}:etc/module.xml:{file_hash.content_hash}"
 
     assert await _run_resume_failed(None) == 0
 

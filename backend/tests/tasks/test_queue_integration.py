@@ -24,7 +24,7 @@ async def test_scan_enqueues_a_real_job_on_the_arq_queue(demo_store_path: Path, 
     file_hash = await db_session.scalar(
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
-    expected_job_id = f"analyze:{module.id}:etc/module.xml:{file_hash.content_hash}"
+    expected_job_id = f"analyze:{module.id}:{module.current_hash}:etc/module.xml:{file_hash.content_hash}"
 
     pool = await get_arq_pool()
     queued = await pool.queued_jobs()
@@ -80,3 +80,30 @@ async def test_scan_enqueues_synthesize_directly_for_a_removal_only_diff(
     expected_synthesize_job_id = f"synthesize:{module.id}:{module.current_hash}"
 
     assert expected_synthesize_job_id in queued_ids
+
+
+@pytest.mark.asyncio
+async def test_rescan_after_a_change_queues_fresh_jobs_for_files_still_waiting(
+    demo_store_path: Path, db_session, tmp_path: Path
+):
+    """Files still queued from the previous scan need a new job once another
+    file changes: their old job carries the module's old hash and exits
+    without analyzing anything."""
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    repo_root = str(repo_copy.resolve())
+    await scan_repository(repo_root, db_session)
+
+    changed = repo_copy / "app/code/Vendor/Module/Observer/SampleOrderObserver.php"
+    changed.write_text(changed.read_text() + "\n// changed\n")
+    second = await scan_repository(repo_root, db_session)
+    assert second.tasks_enqueued == 7
+
+    module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root))
+    pool = await get_arq_pool()
+    runnable = [
+        job
+        for job in await pool.queued_jobs()
+        if job.function == "analyze_file" and job.args[0] == module.id and job.args[3] == module.current_hash
+    ]
+    assert len(runnable) == 7

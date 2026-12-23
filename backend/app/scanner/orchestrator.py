@@ -147,7 +147,7 @@ from app.scanner.webapi_conflicts import WebapiRouteRow, detect_webapi_route_con
 from app.scanner.webapi_xml import parse_webapi_xml
 from app.scanner.widget_conflicts import WidgetRow, detect_widget_id_conflicts
 from app.scanner.widget_xml import parse_widget_xml
-from app.tasks.queue import get_arq_pool
+from app.tasks.queue import analyze_job_id, get_arq_pool
 
 logger = logging.getLogger(__name__)
 
@@ -582,7 +582,9 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
         if module_job_specs:
             pool = await get_arq_pool()
             for job in module_job_specs:
-                job_id = f"analyze:{job.module_id}:{job.relative_path}:{job.content_hash}"
+                job_id = analyze_job_id(
+                    job.module_id, job.module_current_hash, job.relative_path, job.content_hash
+                )
                 await pool.enqueue_job(
                     "analyze_file", job.module_id, job.relative_path, job.content_hash, job.module_current_hash,
                     _job_id=job_id,
