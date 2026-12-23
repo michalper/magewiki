@@ -8,6 +8,13 @@ _PRUNE_ALWAYS = {".git", "node_modules"}
 _STORE_SOURCE_DIRS = (("app/code", "app_code"), ("vendor", "vendor"))
 
 
+def _holds_test_fixtures(directory: Path) -> bool:
+    """Modules Magento ships as fixtures for its own test suites, not as part of
+    a store. The magento2-base package puts about 50 of them (Magento_A,
+    Magento_TestModule1, ...) in vendor/ of every Composer-installed store."""
+    return directory.name == "_files" or (directory.name == "tests" and directory.parent.name == "dev")
+
+
 def _find_module_roots(scan_root: Path, repo_root: Path, source_type: str) -> list[DiscoveredModule]:
     """Walk `scan_root` for etc/module.xml, stopping descent at each match —
     this both prevents descending into that module's own nested vendor/
@@ -29,7 +36,9 @@ def _find_module_roots(scan_root: Path, repo_root: Path, source_type: str) -> li
             )
             dirnames[:] = []
             continue
-        dirnames[:] = [d for d in dirnames if d not in _PRUNE_ALWAYS]
+        dirnames[:] = [
+            d for d in dirnames if d not in _PRUNE_ALWAYS and not _holds_test_fixtures(current / d)
+        ]
 
     return found
 
