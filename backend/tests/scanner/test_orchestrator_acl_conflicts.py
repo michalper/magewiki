@@ -14,7 +14,7 @@ def _write_module(module_dir: Path, name: str, resource_id: str) -> None:
     )
     (module_dir / "etc" / "acl.xml").write_text(
         "<?xml version=\"1.0\"?><config><acl><resources>"
-        f'<resource id="{resource_id}" title="R"/>'
+        f'<resource id="{resource_id}" title="{name}"/>'
         "</resources></acl></config>",
         encoding="utf-8",
     )

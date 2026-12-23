@@ -845,7 +845,7 @@ async def _persist_conflict_findings(
 async def _detect_and_persist_acl_resource_conflicts(session: AsyncSession, root: Path) -> None:
     resource_rows = (
         await session.execute(
-            select(AclResource.module_id, Module.name, AclResource.resource_id)
+            select(AclResource.module_id, Module.name, AclResource.resource_id, AclResource.title)
             .join(Module, Module.id == AclResource.module_id)
             .where(Module.repo_root == str(root))
         )
@@ -858,7 +858,7 @@ async def _detect_and_persist_acl_resource_conflicts(session: AsyncSession, root
 async def _detect_and_persist_indexer_conflicts(session: AsyncSession, root: Path) -> None:
     indexer_rows = (
         await session.execute(
-            select(ModuleIndexer.module_id, Module.name, ModuleIndexer.indexer_id)
+            select(ModuleIndexer.module_id, Module.name, ModuleIndexer.indexer_id, ModuleIndexer.class_name)
             .join(Module, Module.id == ModuleIndexer.module_id)
             .where(Module.repo_root == str(root))
         )
@@ -871,7 +871,7 @@ async def _detect_and_persist_indexer_conflicts(session: AsyncSession, root: Pat
 async def _detect_and_persist_mview_conflicts(session: AsyncSession, root: Path) -> None:
     mview_rows = (
         await session.execute(
-            select(ModuleMview.module_id, Module.name, ModuleMview.view_id)
+            select(ModuleMview.module_id, Module.name, ModuleMview.view_id, ModuleMview.class_name)
             .join(Module, Module.id == ModuleMview.module_id)
             .where(Module.repo_root == str(root))
         )
