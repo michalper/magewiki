@@ -70,6 +70,8 @@ def build_cyclonedx_sbom(
     module_bom_refs: set[str] = set()
     for m in modules:
         bom_ref = m.composer_name or m.name
+        if bom_ref in module_bom_refs:
+            continue  # several modules of one Composer package are one component
         module_bom_refs.add(bom_ref)
         component: dict[str, Any] = {
             "type": "library",

@@ -46,6 +46,8 @@ def detect_undeclared_dependencies(
             owner_info = modules[owner]
             if owner_info.name in declarations.sequence:
                 continue
+            if owner_info.composer_name is not None and owner_info.composer_name == declarations.composer_name:
+                continue  # two modules of one package are always installed together
             if (
                 declarations.composer_declared_packages is not None
                 and owner_info.composer_name is not None

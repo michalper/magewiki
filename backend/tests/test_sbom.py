@@ -123,3 +123,9 @@ def test_a_requirement_matching_an_already_scanned_module_is_not_duplicated_as_a
 
     assert len(sbom["components"]) == 2
     assert sbom["dependencies"] == [{"ref": "vendor/module", "dependsOn": ["vendor/other"]}]
+
+
+def test_several_modules_of_one_composer_package_are_one_component():
+    sbom = build_cyclonedx_sbom("/stores/store-a", [_component(name="Acme_One"), _component(name="Acme_Two")])
+
+    assert [c["bom-ref"] for c in sbom["components"]] == ["vendor/module"]
