@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from app.scanner.dto import DiPluginEntry, DiPreferenceEntry, DiVirtualTypeEntry, DiXmlResult
-from app.scanner.xml_parse_utils import parse_xml_root
+from app.scanner.xml_parse_utils import class_attribute, parse_xml_root
 
 # The areas Magento loads an etc/<area>/ folder for, on top of etc/ itself.
 CONFIG_AREAS = ("frontend", "adminhtml", "crontab", "webapi_rest", "webapi_soap", "graphql")
@@ -27,7 +27,7 @@ def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
     preferences = [
         DiPreferenceEntry(for_type=for_type, preference_type=preference_type, area=area)
         for el in root.findall("preference")
-        if (for_type := el.get("for")) and (preference_type := el.get("type"))
+        if (for_type := class_attribute(el, "for")) and (preference_type := class_attribute(el, "type"))
     ]
 
     # <virtualType name="X" type="Y"> composes a new "class" from an existing
@@ -38,17 +38,17 @@ def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
     virtual_types = [
         DiVirtualTypeEntry(name=name, virtual_type=virtual_type, area=area)
         for el in root.findall("virtualType")
-        if (name := el.get("name")) and (virtual_type := el.get("type"))
+        if (name := class_attribute(el, "name")) and (virtual_type := class_attribute(el, "type"))
     ]
 
     plugins: list[DiPluginEntry] = []
     for type_el in root.findall(".//type"):
-        intercepted_type = type_el.get("name")
+        intercepted_type = class_attribute(type_el, "name")
         if not intercepted_type:
             continue
         for plugin_el in type_el.findall("plugin"):
             plugin_name = plugin_el.get("name")
-            plugin_class = plugin_el.get("type")
+            plugin_class = class_attribute(plugin_el, "type")
             if not plugin_name or not plugin_class:
                 continue
             sort_order_raw = plugin_el.get("sortOrder")
