@@ -5260,3 +5260,10 @@ loses Redis, so a short Redis restart used to end the worker for good while
 result on the Modules page lists the scan's warnings, and Stats says for how many
 modules the PHP checks are incomplete. Before, only the page of a single module
 said so, and a scan without the PHP sidecar looked like a store without problems.
+
+**Class names lose their leading backslash when read (recorded 2026-12-24):**
+`di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.
+Stored as written, the name matched neither `php_classes` nor other modules, so
+removal impact, the dependency graph, cleanup candidates and conflicts missed the
+relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
+class names use `class_attribute()`. Existing rows are corrected by the next scan.
