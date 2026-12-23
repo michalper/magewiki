@@ -12,7 +12,7 @@ from app.db import async_session_factory
 from app.models import FileHash, Module, ModuleDocument
 from app.scanner.orchestrator import ScanAlreadyInProgressError, scan_repository
 from app.scanner.packagist_cache import set_cached
-from app.tasks.queue import get_arq_pool
+from app.tasks.queue import analyze_job_id, get_arq_pool
 
 
 async def _run_scan(path: str) -> int:
@@ -85,7 +85,7 @@ async def resume_modules(modules: Sequence[Module], session: AsyncSession) -> No
 
         if file_hashes:
             for fh in file_hashes:
-                job_id = f"analyze:{module.id}:{fh.relative_path}:{fh.content_hash}"
+                job_id = analyze_job_id(module.id, module.current_hash, fh.relative_path, fh.content_hash)
                 await pool.enqueue_job(
                     "analyze_file",
                     module.id,

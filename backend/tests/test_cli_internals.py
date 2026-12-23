@@ -141,7 +141,7 @@ async def test_run_resume_budget_resumes_a_paused_module(demo_store_path: Path, 
     file_hash = await db_session.scalar(
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
-    expected_job_id = f"analyze:{module.id}:etc/module.xml:{file_hash.content_hash}"
+    expected_job_id = f"analyze:{module.id}:{module.current_hash}:etc/module.xml:{file_hash.content_hash}"
 
     assert await _run_resume_budget(None) == 0
 
@@ -175,7 +175,7 @@ async def test_run_resume_failed_filters_by_repo_root(demo_store_path: Path, db_
         select(FileHash).where(FileHash.module_id == module.id, FileHash.relative_path == "etc/module.xml")
     )
     queued_ids = {job.job_id for job in await pool.queued_jobs()}
-    assert f"analyze:{module.id}:etc/module.xml:{file_hash.content_hash}" in queued_ids
+    assert f"analyze:{module.id}:{module.current_hash}:etc/module.xml:{file_hash.content_hash}" in queued_ids
 
 
 @pytest.mark.asyncio
