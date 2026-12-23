@@ -959,7 +959,7 @@ async def list_findings_by_path(
     comma-separated, same convention as `finding` on GET /modules. Matching
     is by longest-prefix against Module.path (not a FK -- a diff only gives
     file paths), so "module-foo" never swallows "module-foo-extra"; a
-    Module.path of "" (a single-module repo whose root is the module root)
+    Module.path of "." (a single-module repo whose root is the module root)
     matches everything but loses to any more specific module.
     """
     changed_paths = [p.strip() for p in paths.split(",") if p.strip()]
@@ -974,7 +974,7 @@ async def list_findings_by_path(
     for changed_path in changed_paths:
         best: tuple[int, str, str] | None = None  # (module_id, name, path) -- longest path wins
         for module_id, name, module_path in candidates:
-            is_match = module_path == "" or changed_path == module_path or changed_path.startswith(f"{module_path}/")
+            is_match = module_path == "." or changed_path == module_path or changed_path.startswith(f"{module_path}/")
             if is_match and (best is None or len(module_path) > len(best[2])):
                 best = (module_id, name, module_path)
         if best is None:

@@ -98,7 +98,7 @@ async def test_prefix_match_does_not_let_a_shorter_module_path_swallow_a_longer_
 
 @pytest.mark.asyncio
 async def test_longest_matching_module_path_wins_over_a_root_module_fallback(db_session):
-    root = await _make_module(db_session, name="Vendor_Root", path="")
+    root = await _make_module(db_session, name="Vendor_Root", path=".")
     nested = await _make_module(db_session, name="Vendor_Nested", path="app/code/Vendor/Nested")
     await db_session.commit()
 
