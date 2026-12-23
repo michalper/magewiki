@@ -5240,3 +5240,8 @@ parser expected and not the shape Magento writes.
   until the job commits and modules can share texts.
 - **PHP syntax trees are walked without recursion**; generated code nests deeper
   than Python's recursion limit.
+
+**Services restart by themselves (recorded 2026-12-23):** every long-running
+service in `docker-compose.yml` has `restart: unless-stopped`. arq exits when it
+loses Redis, so a short Redis restart used to end the worker for good while
+`/health` still said ok. `migrate` has no restart policy, it runs once.
