@@ -359,8 +359,8 @@ describe("ModuleDetailClient", () => {
       ].join("\n");
       mockApis({
         module: moduleDetail({
-          plugins: [{ plugin_name: "SamplePlugin", intercepted_type: "Vendor\\Foo", plugin_class: "Vendor\\Plugin\\Sample" }],
-          observers: [{ observer_name: "SampleObserver", event_name: "sales_order_save_after", observer_class: "Vendor\\Observer\\Sample" }],
+          plugins: [{ area: "global", plugin_name: "SamplePlugin", intercepted_type: "Vendor\\Foo", plugin_class: "Vendor\\Plugin\\Sample" }],
+          observers: [{ area: "frontend", observer_name: "SampleObserver", event_name: "sales_order_save_after", observer_class: "Vendor\\Observer\\Sample" }],
           config_fields: [{ section_id: "vendor_module", group_id: "general", field_id: "enabled", label: "Enabled", field_type: "select" }],
         }),
         readme,
@@ -369,7 +369,7 @@ describe("ModuleDetailClient", () => {
 
       await waitFor(() => expect(screen.getByText("SamplePlugin")).toBeInTheDocument());
       expect(screen.getByText("Vendor\\Foo")).toBeInTheDocument();
-      expect(screen.getByText("SampleObserver")).toBeInTheDocument();
+      expect(screen.getByText("SampleObserver")).toHaveTextContent("SampleObserver · frontend");
       expect(screen.getByText("sales_order_save_after")).toBeInTheDocument();
       expect(screen.getByText("vendor_module")).toBeInTheDocument();
       expect(screen.getByText("Enabled")).toBeInTheDocument();
@@ -570,6 +570,7 @@ describe("ModuleDetailClient", () => {
 
     it("collapses Plugins/Observers/Configuration cards past their own item-count thresholds", async () => {
       const plugins = Array.from({ length: 6 }, (_, i) => ({
+        area: "global",
         plugin_name: `Plugin${i}`,
         intercepted_type: "Vendor\\X",
         plugin_class: "Vendor\\Plugin\\X",

@@ -604,6 +604,11 @@ export interface components {
             sort_order: number | null;
             /** Disabled */
             disabled: boolean;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** DiPreferenceSummary */
         DiPreferenceSummary: {
@@ -611,6 +616,11 @@ export interface components {
             for_type: string;
             /** Preference Type */
             preference_type: string;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** DiVirtualTypeSummary */
         DiVirtualTypeSummary: {
@@ -618,6 +628,11 @@ export interface components {
             name: string;
             /** Virtual Type */
             virtual_type: string;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /**
          * DuplicateModulePairEntry
@@ -652,6 +667,11 @@ export interface components {
             observer_class: string;
             /** Disabled */
             disabled: boolean;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** ExtensionAttributeSummary */
         ExtensionAttributeSummary: {

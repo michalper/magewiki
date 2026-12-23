@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<routes>
+    <route url="/V1/acme-shapes/:id" method="GET">
+        <service class="Acme\Shapes\Api\ThingInterface" method="get"/>
+        <resources>
+            <resource ref="Acme_Shapes::things"/>
+        </resources>
+    </route>
+</routes>

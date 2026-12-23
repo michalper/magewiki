@@ -78,6 +78,7 @@ class QualityFinding:
 class DiPreferenceEntry:
     for_type: str
     preference_type: str
+    area: str = "global"
 
 
 @dataclass
@@ -87,12 +88,14 @@ class DiPluginEntry:
     plugin_class: str
     sort_order: int | None
     disabled: bool
+    area: str = "global"
 
 
 @dataclass
 class DiVirtualTypeEntry:
     name: str
     virtual_type: str
+    area: str = "global"
 
 
 @dataclass
@@ -108,6 +111,7 @@ class EventObserverEntry:
     observer_name: str
     observer_class: str
     disabled: bool
+    area: str = "global"
 
 
 @dataclass

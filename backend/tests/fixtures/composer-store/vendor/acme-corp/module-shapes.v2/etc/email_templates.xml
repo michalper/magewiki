@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<config>
+    <template id="acme_shapes_notice" label="Notice" file="notice.html" type="html" module="Acme_Shapes" area="frontend"/>
+</config>

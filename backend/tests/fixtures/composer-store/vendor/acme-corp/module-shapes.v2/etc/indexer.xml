@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config>
+    <indexer id="acme_shapes" view_id="acme_shapes" class="Acme\Shapes\Model\Indexer\Shapes">
+        <title translate="true">Shapes</title>
+    </indexer>
+</config>

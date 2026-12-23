@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config>
+    <event name="sales_order_place_after">
+        <observer name="acme_global" instance="Acme\Shapes\Observer\GlobalObserver"/>
+    </event>
+</config>

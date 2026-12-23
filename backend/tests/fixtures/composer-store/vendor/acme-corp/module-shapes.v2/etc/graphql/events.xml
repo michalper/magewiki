@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config>
+    <event name="controller_action_predispatch">
+        <observer name="acme_graphql" instance="Acme\Shapes\Observer\Observer_graphql"/>
+    </event>
+</config>

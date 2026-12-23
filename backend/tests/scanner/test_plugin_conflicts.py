@@ -266,3 +266,43 @@ def test_different_intercepted_types_do_not_collide_even_with_the_same_method_na
     }
 
     assert detect_plugin_conflicts(plugins, class_methods) == []
+
+
+def _around(module_id: int, name: str, area: str) -> PluginRow:
+    return PluginRow(module_id, name, "Vendor\\Target", f"{name}_plugin", f"{name}\\Plugin", None, False, area)
+
+
+_AROUNDS = {f"{name}\\Plugin": {"aroundSave"} for name in ("A", "B", "C")}
+
+
+def test_plugins_of_one_area_conflict_with_each_other_and_with_global_ones():
+    both_in_area = detect_plugin_conflicts([_around(1, "A", "frontend"), _around(2, "B", "frontend")], _AROUNDS)
+    one_global = detect_plugin_conflicts([_around(1, "A", "global"), _around(2, "B", "frontend")], _AROUNDS)
+
+    for findings in (both_in_area, one_global):
+        assert [module_id for module_id, _ in findings] == [1, 2]
+        assert findings[0][1].message.endswith("(area: frontend)")
+
+
+def test_plugins_of_different_areas_never_meet():
+    assert detect_plugin_conflicts([_around(1, "A", "frontend"), _around(2, "B", "adminhtml")], _AROUNDS) == []
+
+
+def test_a_conflict_repeated_in_several_areas_is_one_finding():
+    rows = [_around(i, name, area) for area in ("webapi_soap", "webapi_rest") for i, name in ((1, "A"), (2, "B"))]
+    findings = detect_plugin_conflicts(rows, _AROUNDS)
+
+    assert [module_id for module_id, _ in findings] == [1, 2]
+    assert findings[0][1].message.endswith("(area: webapi_rest, webapi_soap)")
+
+
+def test_a_global_conflict_is_reported_once_and_only_on_the_modules_it_is_about():
+    rows = [
+        _around(1, "A", "global"),
+        _around(2, "B", "global"),
+        PluginRow(3, "C", "Vendor\\Target", "c", "C\\After", 50, False, "frontend"),
+    ]
+    findings = detect_plugin_conflicts(rows, {**_AROUNDS, "C\\After": {"afterSave"}})
+
+    assert [module_id for module_id, _ in findings] == [1, 2]
+    assert "(area:" not in findings[0][1].message

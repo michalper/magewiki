@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<config>
+    <preference for="Acme\Shapes\Api\ThingInterface" type="Acme\Shapes\Model\Thing"/>
+    <virtualType name="Acme\Shapes\GlobalVirtual" type="Acme\Shapes\Model\Thing"/>
+    <type name="Magento\Catalog\Model\Product">
+        <plugin name="acme_global" type="Acme\Shapes\Plugin\GlobalPlugin" sortOrder="10"/>
+    </type>
+</config>
