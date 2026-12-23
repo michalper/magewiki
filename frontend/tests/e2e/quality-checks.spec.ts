@@ -89,3 +89,23 @@ test("Vendor_PhpunitSample shows a real failing PHPUnit test", async ({ page }) 
   const table = page.locator("table");
   await expect(table.getByText("1 test-failure", { exact: true })).toBeVisible();
 });
+
+test("a module page says which PHP checks gave no result", async ({ page }) => {
+  // The PHP analyzer is up in this run, so its outage is put into the API's
+  // real answer instead.
+  await page.route(/\/modules\/\d+$/, async (route) => {
+    if (route.request().resourceType() === "document") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), php_checks_not_run: ["phpstan", "rector"] } });
+  });
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Vendor_Module");
+  await page.getByRole("link", { name: "Vendor_Module", exact: true }).first().click();
+
+  await page.getByText("PHP checks incomplete").hover();
+  await expect(page.getByText(/No result from: phpstan, rector/).first()).toBeVisible();
+});

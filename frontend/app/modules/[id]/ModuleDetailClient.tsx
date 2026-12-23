@@ -536,6 +536,17 @@ export default function ModuleDetailClient({ id }: { id: string }) {
                     : "No test files found under Test/ in the module's own source."}
                 </TooltipContent>
               </Tooltip>
+              {moduleQuery.data.php_checks_not_run.length > 0 && (
+                <Tooltip>
+                  <TooltipTrigger className="inline-flex">
+                    <SeverityBadge severity="warning">PHP checks incomplete</SeverityBadge>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    No result from: {moduleQuery.data.php_checks_not_run.join(", ")}. Missing findings
+                    don&apos;t mean clean code; the next scan runs them again.
+                  </TooltipContent>
+                </Tooltip>
+              )}
               {moduleQuery.data.phpunit_tests_run !== null && moduleQuery.data.phpunit_tests_run !== undefined && (
                 <Tooltip>
                   <TooltipTrigger className="inline-flex">

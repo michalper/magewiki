@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,9 @@ _TOOL_CHECK_TYPES = {
     "phpmetrics": "phpmetrics_issue",
 }
 
+# Every tool the sidecar runs -> the check_type its findings are stored under.
+PHP_TOOL_CHECK_TYPES = {**_TOOL_CHECK_TYPES, "phpunit": "phpunit_failure"}
+
 # phpmetrics is the one tool here whose findings key by class FQCN (or, for a
 # package-level rule, a namespace prefix) rather than a real file path --
 # di.xml and the other three tools never need this, since they already
@@ -49,7 +53,9 @@ _CLASS_KEYED_TOOLS = {"phpmetrics"}
 
 async def _call_tool(
     tool: str, module_path: str, magento_root: str | None, php_binary: str
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
+    """The tool's findings, or None if it gave no usable answer -- which must
+    not be mistaken for an empty list, i.e. code the tool found nothing wrong with."""
     payload: dict[str, str] = {"module_path": module_path, "php_binary": php_binary}
     if magento_root is not None:
         payload["magento_root"] = magento_root
@@ -65,7 +71,7 @@ async def _call_tool(
             data: dict[str, Any] = response.json()
     except httpx.HTTPError:
         logger.warning("php-analyzer %s call failed for %s", tool, module_path, exc_info=True)
-        return []
+        return None
     except ValueError:
         # PHP's built-in dev server returns 200 with an empty body on an
         # uncaught exception/fatal error inside index.php, rather than a
@@ -76,7 +82,7 @@ async def _call_tool(
         # the *whole module's* persistence, not just "no findings from this
         # tool" as the fail-open contract here promises.
         logger.warning("php-analyzer %s returned an unparseable response for %s", tool, module_path)
-        return []
+        return None
     if not isinstance(data, dict):
         # Decoded fine as JSON, but not the {"findings": [...]} shape this
         # endpoint is documented to return (e.g. a bare list, or null) -- a
@@ -84,7 +90,7 @@ async def _call_tool(
         # findings" result, so this must not look identical to one in the
         # logs the way it silently did before.
         logger.warning("php-analyzer %s returned an unexpected JSON shape for %s: %r", tool, module_path, data)
-        return []
+        return None
     findings: list[dict[str, Any]] = data.get("findings", [])
     return findings
 
@@ -97,12 +103,17 @@ def _relativize(file_path: str, module_root: Path) -> str:
 
 
 async def check_php_static_analysis(
-    module_root: Path, repo_root: Path, php_constraint: str | None = None, fqcn_to_file: dict[str, str] | None = None
-) -> list[QualityFinding]:
+    module_root: Path,
+    repo_root: Path,
+    php_constraint: str | None = None,
+    fqcn_to_file: dict[str, str] | None = None,
+    only_tools: Collection[str] = tuple(_TOOL_CHECK_TYPES),
+) -> tuple[list[QualityFinding], list[str]]:
     """Real PHP static analysis via the php-analyzer sidecar (Phase 12) — the
     one case where MageWiki shells out to real PHP tooling rather than just
-    parsing with tree-sitter. Fails open per tool (a sidecar outage degrades
-    to "no findings from that tool", never a scan failure); every check type
+    parsing with tree-sitter. Returns the findings and the names of the tools
+    that gave no answer: an outage never fails the scan, but the caller has to
+    record it (modules.php_checks_not_run). Every check type
     defaults to "warning" — informational, not blocking, since there's no
     "upgrade readiness" gate concept yet to make php_compat_issue meaningful
     as a hard blocker the way v1 treats it.
@@ -129,7 +140,8 @@ async def check_php_static_analysis(
     version can satisfy every scanned module's own requirement.
     """
     findings: list[QualityFinding] = []
-    tools = list(_TOOL_CHECK_TYPES.items())
+    not_run: list[str] = []
+    tools = [(tool, check_type) for tool, check_type in _TOOL_CHECK_TYPES.items() if tool in only_tools]
     php_binary = _pick_php_binary(php_constraint)
     # Sequential, not concurrent: the sidecar's PHP built-in dev server
     # (`php -S`) is single-threaded, so four concurrent calls queue up
@@ -146,6 +158,9 @@ async def check_php_static_analysis(
         for tool, _check_type in tools
     ]
     for (tool, check_type), items in zip(tools, results, strict=True):
+        if items is None:
+            not_run.append(tool)
+            continue
         for item in items:
             if tool in _CLASS_KEYED_TOOLS:
                 class_name = item.get("class", "")
@@ -186,7 +201,7 @@ async def check_php_static_analysis(
                     message=item.get("message", ""),
                 )
             )
-    return findings
+    return findings, not_run
 
 
 async def check_php_unit_tests(
@@ -236,10 +251,10 @@ async def check_php_unit_tests(
             data = response.json()
     except httpx.HTTPError:
         logger.warning("php-analyzer phpunit call failed for %s", module_root, exc_info=True)
-        return TestExecutionResult(executed=False), []
+        return TestExecutionResult(executed=False, not_run=True), []
     except ValueError:
         logger.warning("php-analyzer phpunit returned an unparseable response for %s", module_root)
-        return TestExecutionResult(executed=False), []
+        return TestExecutionResult(executed=False, not_run=True), []
 
     if not isinstance(data, dict):
         # Same distinction as _call_tool(): a wrong-shape-but-valid-JSON
@@ -247,7 +262,7 @@ async def check_php_unit_tests(
         # {"executed": false} below, which is the normal, expected outcome
         # for a module with no real phpunit + own config to run at all.
         logger.warning("php-analyzer phpunit returned an unexpected JSON shape for %s: %r", module_root, data)
-        return TestExecutionResult(executed=False), []
+        return TestExecutionResult(executed=False, not_run=True), []
     if not data.get("executed"):
         return TestExecutionResult(executed=False), []
 

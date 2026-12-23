@@ -70,6 +70,33 @@ function run_command(array $command): array
     return ['stdout' => $stdout === false ? '' : $stdout];
 }
 
+// A tool that produced no readable report has checked nothing. Raised instead of
+// returning an empty list, which the caller could only read as "clean code".
+function require_report(mixed $data, string $tool): array
+{
+    if (!is_array($data)) {
+        throw new RuntimeException($tool . ' produced no readable report');
+    }
+    return $data;
+}
+
+// Whether the module has any PHP of its own to analyse (not under its nested
+// vendor/ or Test/). PHPStan treats "no files" as an error like any other.
+function has_php_files(string $modulePath): bool
+{
+    $skipped = [$modulePath . '/vendor', $modulePath . '/Test'];
+    $tree = new RecursiveCallbackFilterIterator(
+        new RecursiveDirectoryIterator($modulePath, FilesystemIterator::SKIP_DOTS),
+        fn (SplFileInfo $file): bool => !in_array($file->getPathname(), $skipped, true)
+    );
+    foreach (new RecursiveIteratorIterator($tree) as $file) {
+        if ($file->isFile() && $file->getExtension() === 'php') {
+            return true;
+        }
+    }
+    return false;
+}
+
 // PHP's default 128M memory_limit is nowhere near enough for a real module
 // (confirmed empirically: PHPStan crashed silently — empty stdout, exit 255
 // — analysing the real 828-class Ordo_Automation module). Run every tool as
@@ -183,6 +210,7 @@ function run_phpstan(string $root, string $modulePath, string $magentoRoot, stri
         // for a module whose PHP requirement doesn't match this sidecar's.
         $data = _run_phpstan_with_bootstrap($root, $modulePath, $magentoRoot, $noopAutoload, $phpBinary);
     }
+    $data = require_report($data, 'phpstan');
     $findings = [];
     foreach (($data['files'] ?? []) as $file => $info) {
         foreach (($info['messages'] ?? []) as $message) {
@@ -203,7 +231,7 @@ function run_phpmd(string $root, string $modulePath, string $phpBinary): array
         ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), $modulePath, 'json', 'codesize,unusedcode,design',
         '--exclude', $modulePath . '/vendor/*',
     ]);
-    $data = json_decode($result['stdout'], true);
+    $data = require_report(json_decode($result['stdout'], true), 'phpmd');
     $findings = [];
     foreach (($data['files'] ?? []) as $fileEntry) {
         $file = $fileEntry['file'] ?? '';
@@ -230,10 +258,9 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
     // — e.g. a full/unwritable temp dir — which previously reached
     // file_get_contents(false) as an uncaught TypeError, a 500 the Python
     // client already tolerates (fails open to "no phpcs findings"), but
-    // worth not crashing on: fail open explicitly instead, same as every
-    // other tool here when its own report can't be parsed.
+    // worth not crashing on: report it like any other tool failure instead.
     if ($reportFile === false) {
-        return [];
+        throw new RuntimeException('phpcs: could not create a report file');
     }
     // A module's own phpcs.xml.dist/phpcs.xml (if it ships one) wins over the
     // bare Magento2 ruleset — confirmed against a real case: a module can
@@ -281,7 +308,7 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
             '--report=json', '--report-file=' . $reportFile, '--extensions=php',
             '--ignore=' . $quotedModulePath . '/vendor/*,' . $quotedModulePath . '/Test/*', $modulePath,
         ]);
-        $data = json_decode((string) file_get_contents($reportFile), true);
+        $data = require_report(json_decode((string) file_get_contents($reportFile), true), 'phpcs');
     } finally {
         unlink($reportFile);
     }
@@ -306,7 +333,7 @@ function run_rector(string $root, string $modulePath, string $phpBinary): array
         ...with_memory_limit($phpBinary, $root . '/vendor/bin/rector'), 'process', $modulePath, '--dry-run',
         '--output-format=json', '--config=' . $root . '/rector.php', '--no-progress-bar',
     ]);
-    $data = json_decode($result['stdout'], true);
+    $data = require_report(json_decode($result['stdout'], true), 'rector');
     $findings = [];
     foreach (($data['file_diffs'] ?? []) as $diff) {
         $rules = implode(', ', $diff['applied_rectors'] ?? []);
@@ -343,7 +370,7 @@ function run_phpmetrics(string $root, string $modulePath, string $phpBinary): ar
     // directories, same policy every other tool here applies explicitly.
     $reportFile = tempnam(sys_get_temp_dir(), 'phpmetrics_');
     if ($reportFile === false) {
-        return [];
+        throw new RuntimeException('phpmetrics: could not create a report file');
     }
     try {
         run_command([
@@ -355,7 +382,7 @@ function run_phpmetrics(string $root, string $modulePath, string $phpBinary): ar
         unlink($reportFile);
     }
     if ($xml === false) {
-        return [];
+        throw new RuntimeException('phpmetrics produced no readable report');
     }
     $findings = [];
     foreach ($xml->file as $fileEl) {
@@ -551,6 +578,10 @@ if (!isset($tools[$requestPath]) && $requestPath !== '/phpunit') {
 try {
     if ($requestPath === '/phpunit') {
         echo json_encode(run_phpunit($realModulePath, $phpBinary));
+        exit;
+    }
+    if (!has_php_files($realModulePath)) {
+        echo json_encode(['findings' => []]);
         exit;
     }
     $findings = $requestPath === '/phpstan'

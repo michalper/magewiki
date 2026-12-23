@@ -26,6 +26,10 @@ from app.scanner.orchestrator import scan_repository
 from tests.conftest import delete_module_if_present
 
 
+async def _no_phpunit(*args, **kwargs):
+    return TestExecutionResult(executed=False), []
+
+
 @pytest.mark.asyncio
 async def test_scan_repository_is_idempotent(demo_store_path: Path, db_session):
     repo_root = str(demo_store_path.resolve())
@@ -324,7 +328,7 @@ async def test_scan_repository_skips_file_hash_dependent_checks_on_a_no_op_resca
     async def fake_php_static(*args, **kwargs):
         nonlocal php_static_calls
         php_static_calls += 1
-        return []
+        return [], []
 
     async def fake_security_advisories(*args, **kwargs):
         nonlocal security_advisory_calls
@@ -332,6 +336,7 @@ async def test_scan_repository_skips_file_hash_dependent_checks_on_a_no_op_resca
         return []
 
     monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_unit_tests", _no_phpunit)
     monkeypatch.setattr("app.scanner.orchestrator.check_security_advisories", fake_security_advisories)
 
     await scan_repository(repo_root, db_session)
@@ -370,9 +375,10 @@ async def test_scan_repository_preserves_phpmetrics_findings_on_a_no_op_rescan(
                 line=None,
                 message="Too complex method",
             )
-        ]
+        ], []
 
     monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_unit_tests", _no_phpunit)
 
     await scan_repository(repo_root, db_session)
     module = await db_session.scalar(
@@ -397,6 +403,68 @@ async def test_scan_repository_preserves_phpmetrics_findings_on_a_no_op_rescan(
         )
     ).all()
     assert len(findings_after_rescan) == 1
+
+
+@pytest.mark.asyncio
+async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
+    demo_store_path: Path, db_session, monkeypatch
+):
+    """A sidecar outage must not look like clean code: the scan says so, and the
+    next one runs exactly the missing tools again although no file changed."""
+    repo_root = str(demo_store_path.resolve())
+    await delete_module_if_present(db_session, repo_root, "Vendor_Module")
+
+    def _finding(check_type: str, message: str) -> QualityFinding:
+        return QualityFinding(check_type=check_type, severity="warning", file_path=None, line=None, message=message)
+
+    asked_for: list[set[str]] = []
+    static_answers = [
+        ([_finding("phpcs_violation", "first run")], ["phpstan"]),
+        ([], ["phpstan"]),
+        ([_finding("phpstan_error", "third run")], []),
+    ]
+    unit_answers = [
+        (TestExecutionResult(executed=False, not_run=True), []),
+        (TestExecutionResult(executed=True, tests_run=3), []),
+    ]
+
+    async def fake_php_static(_root, _repo_root, _constraint, _fqcn_to_file, only_tools):
+        asked_for.append(set(only_tools))
+        return static_answers.pop(0)
+
+    async def fake_php_unit(*args, **kwargs):
+        return unit_answers.pop(0)
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_unit_tests", fake_php_unit)
+
+    first = await scan_repository(repo_root, db_session)
+    module = await db_session.scalar(select(Module).where(Module.repo_root == repo_root))
+    assert module.php_checks_not_run == ["phpstan", "phpunit"]
+    assert any("PHP checks (phpstan, phpunit) gave no result for 1 module(s): Vendor_Module" in w for w in first.warnings)
+
+    second = await scan_repository(repo_root, db_session)
+    await db_session.refresh(module)
+    assert asked_for[1] == {"phpstan", "phpunit"}
+    assert module.php_checks_not_run == ["phpstan"]
+    assert module.phpunit_tests_run == 3
+    assert any("PHP checks (phpstan) gave no result" in w for w in second.warnings)
+
+    third = await scan_repository(repo_root, db_session)
+    await db_session.refresh(module)
+    assert asked_for[2] == {"phpstan"}
+    assert module.php_checks_not_run == []
+    assert module.phpunit_tests_run == 3
+    assert not any("PHP checks" in w for w in third.warnings)
+    messages = set(
+        await db_session.scalars(
+            select(ModuleQualityFinding.message).where(
+                ModuleQualityFinding.module_id == module.id,
+                ModuleQualityFinding.check_type.in_(["phpcs_violation", "phpstan_error"]),
+            )
+        )
+    )
+    assert messages == {"first run", "third run"}
 
 
 @pytest.mark.asyncio

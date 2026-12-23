@@ -92,6 +92,10 @@ class Module(Base):
     phpunit_tests_run: Mapped[int | None] = mapped_column(Integer)
     phpunit_tests_failed: Mapped[int | None] = mapped_column(Integer)
     phpunit_coverage_percent: Mapped[float | None] = mapped_column(Float)
+    # PHP tools (see PHP_TOOL_CHECK_TYPES) that gave no result the last time they
+    # were due. Their missing findings don't mean clean code; the next scan runs
+    # them again even if the module hasn't changed.
+    php_checks_not_run: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
 
     dependencies: Mapped[list["ModuleDependency"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"

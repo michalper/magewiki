@@ -914,6 +914,11 @@ export interface components {
             finding_counts: {
                 [key: string]: number;
             };
+            /**
+             * Php Checks Not Run
+             * @default []
+             */
+            php_checks_not_run: string[];
             /** License */
             license?: string[] | null;
             /** Homepage */

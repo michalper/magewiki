@@ -89,7 +89,7 @@ async def test_check_php_static_analysis_maps_each_tool_to_its_check_type(tmp_pa
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(module_root, module_root)
+    findings, _ = await check_php_static_analysis(module_root, module_root)
 
     by_check_type = {f.check_type: f for f in findings}
     assert set(by_check_type) == {"phpstan_error", "phpmd_issue", "phpcs_violation", "php_compat_issue"}
@@ -104,9 +104,10 @@ async def test_check_php_static_analysis_fails_open_on_connection_error(tmp_path
     module_root.mkdir(parents=True)
     monkeypatch.setattr("app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _RaisingAsyncClient())
 
-    findings = await check_php_static_analysis(module_root, module_root)
+    findings, not_run = await check_php_static_analysis(module_root, module_root)
 
     assert findings == []
+    assert not_run == ["phpstan", "phpmd", "phpcs", "rector", "phpmetrics"]
 
 
 @pytest.mark.asyncio
@@ -123,9 +124,10 @@ async def test_check_php_static_analysis_fails_open_on_an_empty_200_body(tmp_pat
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _EmptyBodyAsyncClient()
     )
 
-    findings = await check_php_static_analysis(module_root, module_root)
+    findings, not_run = await check_php_static_analysis(module_root, module_root)
 
     assert findings == []
+    assert not_run == ["phpstan", "phpmd", "phpcs", "rector", "phpmetrics"]
 
 
 @pytest.mark.asyncio
@@ -136,9 +138,10 @@ async def test_check_php_static_analysis_with_no_findings(tmp_path, monkeypatch)
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient({})
     )
 
-    findings = await check_php_static_analysis(module_root, module_root)
+    findings, not_run = await check_php_static_analysis(module_root, module_root)
 
     assert findings == []
+    assert not_run == []
 
 
 def test_relativize_falls_back_to_the_raw_path_when_outside_module_root(tmp_path):
@@ -177,7 +180,7 @@ async def test_check_php_static_analysis_excludes_test_directory_findings(tmp_pa
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(module_root, module_root)
+    findings, _ = await check_php_static_analysis(module_root, module_root)
 
     assert len(findings) == 1
     assert findings[0].message == "real finding"
@@ -196,7 +199,7 @@ async def test_check_php_static_analysis_resolves_phpmetrics_class_names_to_file
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(
+    findings, _ = await check_php_static_analysis(
         module_root,
         module_root,
         fqcn_to_file={"Vendor\\Module\\Plugin\\SavePlugin": "Plugin/SavePlugin.php"},
@@ -229,7 +232,7 @@ async def test_check_php_static_analysis_leaves_a_package_level_phpmetrics_findi
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(
+    findings, _ = await check_php_static_analysis(
         module_root, module_root, fqcn_to_file={"Vendor\\Module\\Plugin\\SavePlugin": "Plugin/SavePlugin.php"}
     )
 
@@ -258,7 +261,7 @@ async def test_check_php_static_analysis_resolves_a_real_fqcn_matching_a_strippe
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(
+    findings, _ = await check_php_static_analysis(
         module_root, module_root, fqcn_to_file={"Vendor\\Module": "Module.php"}
     )
 
@@ -281,7 +284,7 @@ async def test_check_php_static_analysis_excludes_a_phpmetrics_finding_resolved_
         "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
     )
 
-    findings = await check_php_static_analysis(
+    findings, _ = await check_php_static_analysis(
         module_root,
         module_root,
         # Realistic shape: PhpClassEntry.file_path (what fqcn_to_file's real
@@ -319,9 +322,10 @@ async def test_check_php_static_analysis_fails_open_on_a_non_dict_json_response(
     )
 
     with caplog.at_level("WARNING"):
-        findings = await check_php_static_analysis(module_root, module_root)
+        findings, not_run = await check_php_static_analysis(module_root, module_root)
 
     assert findings == []
+    assert not_run == ["phpstan", "phpmd", "phpcs", "rector", "phpmetrics"]
     # A wrong-shape-but-valid-JSON response is a real anomaly, not a genuine
     # "no findings" result -- must not be silently indistinguishable from one.
     assert "unexpected JSON shape" in caplog.text
@@ -356,6 +360,7 @@ async def test_check_php_unit_tests_not_executed_when_sidecar_found_nothing_to_r
 
     assert result.executed is False
     assert findings == []
+    assert result.not_run is False
     # The normal, expected outcome for a module with no real phpunit + own
     # config to run -- must not be logged as if it were an anomaly.
     assert caplog.text == ""
@@ -392,6 +397,7 @@ async def test_check_php_unit_tests_logs_on_a_non_dict_json_response(tmp_path, m
 
     assert result.executed is False
     assert findings == []
+    assert result.not_run is True
     assert "unexpected JSON shape" in caplog.text
 
 
@@ -451,6 +457,7 @@ async def test_check_php_unit_tests_fails_open_on_connection_error(tmp_path, mon
 
     assert result.executed is False
     assert findings == []
+    assert result.not_run is True
 
 
 @pytest.mark.asyncio
@@ -465,3 +472,4 @@ async def test_check_php_unit_tests_fails_open_on_an_empty_200_body(tmp_path, mo
 
     assert result.executed is False
     assert findings == []
+    assert result.not_run is True
