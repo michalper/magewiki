@@ -194,17 +194,14 @@ function run_phpstan(string $root, string $modulePath, string $magentoRoot, stri
 
 function run_phpmd(string $root, string $modulePath, string $phpBinary): array
 {
-    // Anchored to the real, already-realpath()'d $modulePath rather than a
-    // bare "vendor/*" -- PDepend's own exclude filter matches against each
-    // file's path with $modulePath already stripped off (Input/Iterator's
-    // getLocalPath()), so this is mostly defensive today, but it keeps
-    // phpmd's and phpcs's exclude logic parallel and guards the same bug
-    // class if this ever scans a shared parent directory instead of one
-    // module's own leaf directory. See the decision log for the real bug
-    // this mirrors in run_phpcs() below.
+    // Skips the module's own nested vendor/, anchored to the module's path so
+    // that a module living in the store's vendor/ isn't skipped itself. The
+    // path goes in as is: PHPMD (PDepend's ExcludePathFilter) escapes it on its
+    // own, and escaping it here too made it match nothing for any path with a
+    // "-" or "." in it. phpcs below doesn't escape, so there it is needed.
     $result = run_command([
         ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), $modulePath, 'json', 'codesize,unusedcode,design',
-        '--exclude', preg_quote($modulePath, '`') . '/vendor/*',
+        '--exclude', $modulePath . '/vendor/*',
     ]);
     $data = json_decode($result['stdout'], true);
     $findings = [];
