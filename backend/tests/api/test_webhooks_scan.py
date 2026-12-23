@@ -3,10 +3,14 @@ import hmac
 import json
 
 import pytest
+from arq.worker import Worker
 from httpx import ASGITransport, AsyncClient
 
 from app.config import settings
 from app.main import app
+from app.tasks import jobs as jobs_module
+from app.tasks.queue import get_arq_pool
+from app.tasks.worker import WorkerSettings
 
 TEST_SECRET = "test-webhook-secret"
 
@@ -164,29 +168,39 @@ async def test_webhook_scan_rejects_a_real_directory_outside_every_configured_sc
 
 
 @pytest.mark.asyncio
-async def test_webhook_scan_debounces_duplicate_calls(demo_store_path):
+async def test_webhook_scan_queues_one_more_scan_behind_a_running_one(demo_store_path, monkeypatch):
+    """The running scan may have read the changed files already, so a push during
+    it must not be dropped; further pushes are covered by the waiting scan. Once
+    that is done, the next push scans again right away."""
+    scans: list[str] = []
+    statuses: list[str] = []
     body = json.dumps({"path": str(demo_store_path.resolve())}).encode()
-    signature = _sign(body)
 
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        first = await client.post(
-            "/webhooks/scan",
-            content=body,
-            headers={"Content-Type": "application/json", "X-Signature-256": signature},
-        )
-        second = await client.post(
-            "/webhooks/scan",
-            content=body,
-            headers={"Content-Type": "application/json", "X-Signature-256": signature},
-        )
+    async def push() -> None:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/webhooks/scan", content=body, headers={"X-Signature-256": _sign(body)})
+        statuses.append(response.json()["status"])
 
-    assert first.status_code == 202
-    assert second.status_code == 202
-    # arq's _job_id dedup checks both the pending job and its retained result, so
-    # the second, identical call is debounced whether or not a worker ever drains
-    # the first one during this test.
-    assert second.json()["status"] == "duplicate"
+    async def fake_scan(repo_root, session):
+        scans.append(repo_root)
+        if len(scans) == 1:
+            await push()
+            await push()
+
+    monkeypatch.setattr(jobs_module, "scan_repository", fake_scan)
+    pool = await get_arq_pool()
+    await pool.flushdb()  # leftovers of other tests would run here too
+
+    async def drain() -> None:
+        await Worker(functions=WorkerSettings.functions[3:], redis_pool=pool, burst=True, poll_delay=0, max_jobs=1).main()
+
+    await push()
+    await drain()
+    assert (statuses, len(scans)) == (["enqueued", "enqueued", "duplicate"], 2)
+
+    await push()
+    await drain()
+    assert (statuses[-1], len(scans)) == ("enqueued", 3)
 
 
 @pytest.mark.asyncio

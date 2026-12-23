@@ -8,6 +8,7 @@ from arq.worker import Function, func
 
 from app.config import settings
 from app.tasks.jobs import (
+    SCAN_RETRY_SECONDS,
     analyze_file,
     embed_chunks,
     nightly_scan_all,
@@ -34,13 +35,19 @@ class WorkerSettings:
     # resume-budget, or a rescan of a file reverted to earlier content, reuse
     # the same ids, so they silently did nothing. Nothing reads these results;
     # a still-queued or running job is deduplicated either way.
-    # scan_repository_job keeps the default: the webhook relies on the retained
-    # result to debounce repeated triggers for the same path.
+    # scan_repository_job too: a push within an hour of the previous one was
+    # dropped as a duplicate and its changes stayed unseen until the nightly scan.
     functions: ClassVar[list[WorkerCoroutine | Function]] = [
         func(analyze_file, keep_result=0),
         func(synthesize_module, keep_result=0),
         func(embed_chunks, keep_result=0),
-        func(scan_repository_job, timeout=SCAN_TIMEOUT_SECONDS),
+        func(
+            scan_repository_job,
+            timeout=SCAN_TIMEOUT_SECONDS,
+            keep_result=0,
+            # It retries while another scan of the same store is running.
+            max_tries=SCAN_TIMEOUT_SECONDS // SCAN_RETRY_SECONDS,
+        ),
     ]
     cron_jobs: ClassVar[list[CronJob]] = [
         cron(nightly_scan_all, hour=3, minute=0, timeout=SCAN_TIMEOUT_SECONDS),

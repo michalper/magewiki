@@ -1,11 +1,12 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from arq import Retry
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -80,6 +81,7 @@ _EMBED_BATCH_SIZE = 64
 # request/job while a large fleet's nightly scan is running.
 _NIGHTLY_SCAN_CONCURRENCY = 5
 _MAX_NIGHTLY_RETRIES = 3
+SCAN_RETRY_SECONDS = 30
 
 
 @asynccontextmanager
@@ -466,12 +468,14 @@ async def scan_repository_job(ctx: dict[str, Any], repo_root: str) -> None:
     """ARQ job wrapper around scan_repository — used by the HMAC webhook (and the
     nightly cron below). Opens its own session like the other jobs in this module.
     scan_repository's own Postgres advisory lock already makes two overlapping
-    scans of the same repo (cron/webhook/manual) safe; ScanAlreadyInProgressError
-    just means another trigger got there first, so this is a no-op, not a failure.
+    scans of the same repo (cron/webhook/manual) safe. When another one is running,
+    this one waits its turn: that scan may have read the changed files already.
     """
     async with async_session_factory() as session:
-        with suppress(ScanAlreadyInProgressError):
+        try:
             await scan_repository(repo_root, session)
+        except ScanAlreadyInProgressError as exc:
+            raise Retry(defer=SCAN_RETRY_SECONDS) from exc
 
 
 async def nightly_scan_all(ctx: dict[str, Any]) -> None:
@@ -496,6 +500,8 @@ async def nightly_scan_all(ctx: dict[str, Any]) -> None:
         async with semaphore:
             try:
                 await scan_repository_job(ctx, repo_root)
+            except Retry:
+                logger.info("nightly_scan_all: %s is already being scanned", repo_root)
             except Exception:
                 logger.exception("nightly_scan_all: scan failed for %s", repo_root)
 
