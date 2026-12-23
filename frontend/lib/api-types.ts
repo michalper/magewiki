@@ -259,7 +259,7 @@ export interface paths {
          *     comma-separated, same convention as `finding` on GET /modules. Matching
          *     is by longest-prefix against Module.path (not a FK -- a diff only gives
          *     file paths), so "module-foo" never swallows "module-foo-extra"; a
-         *     Module.path of "" (a single-module repo whose root is the module root)
+         *     Module.path of "." (a single-module repo whose root is the module root)
          *     matches everything but loses to any more specific module.
          */
         get: operations["list_findings_by_path_modules_findings_by_path_get"];
