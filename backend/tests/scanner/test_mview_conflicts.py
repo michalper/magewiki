@@ -1,8 +1,10 @@
 from app.scanner.mview_conflicts import MviewRow, detect_mview_conflicts
 
 
-def _view(module_id, module_name, view_id="vendor_module_sample"):
-    return MviewRow(module_id=module_id, module_name=module_name, view_id=view_id)
+def _view(module_id, module_name, view_id="vendor_module_sample", class_name=...):
+    # Each module gives its own class_name unless a test says otherwise.
+    class_name = module_name if class_name is ... else class_name
+    return MviewRow(module_id=module_id, module_name=module_name, view_id=view_id, class_name=class_name)
 
 
 def test_no_conflict_with_a_single_declarer():
@@ -37,3 +39,11 @@ def test_flags_a_real_cross_module_mview_conflict():
         assert "shared_view" in finding.message
         assert "Vendor_A" in finding.message
         assert "Vendor_B" in finding.message
+
+
+def test_no_conflict_when_another_module_only_extends_it():
+    assert detect_mview_conflicts([_view(1, "Vendor_A"), _view(2, "Vendor_B", class_name=None)]) == []
+
+
+def test_no_conflict_when_both_modules_define_it_the_same_way():
+    assert detect_mview_conflicts([_view(1, "Vendor_A", class_name="Same"), _view(2, "Vendor_B", class_name="Same")]) == []

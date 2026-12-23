@@ -20,9 +20,9 @@ def detect_route_id_conflicts(routes: list[RouteRow]) -> list[tuple[int, Quality
     same id reused across areas is not a conflict). Real impact, not
     theoretical: a route id is also how `getUrl('route_id/...')` resolves a
     URL by reverse lookup, so a duplicate id makes that resolution
-    ambiguous, same risk class as a duplicate acl.xml resource id or
-    indexer.xml id. The (area, id) pair is the whole conflict signal;
-    same-author restatement of the identical pair is not flagged.
+    ambiguous. Only a differing frontName makes it a conflict: a module that
+    repeats another module's id *and* frontName is adding its own controllers
+    to that route, which is Magento's documented way to do it.
     """
     groups: dict[tuple[str, str], list[RouteRow]] = defaultdict(list)
     for r in routes:
@@ -34,10 +34,12 @@ def detect_route_id_conflicts(routes: list[RouteRow]) -> list[tuple[int, Quality
         module_ids = {r.module_id for r in group}
         if len(module_ids) < 2:
             continue  # same-author overlap -- not a cross-module conflict
+        if len({r.front_name for r in group}) < 2:
+            continue  # modules sharing one route, not clashing over it
 
         who = ", ".join(sorted({r.module_name for r in group}))
         message = (
-            f'Multiple modules declare the same {area} routes.xml `<route id="{route_id}">`: {who} — '
+            f'Multiple modules give a different frontName to the same {area} routes.xml `<route id="{route_id}">`: {who} — '
             "Magento merges every module's route table by (area, id); an exact duplicate is ambiguous, "
             "with reverse-URL generation (getUrl) silently resolving to whichever module's "
             "declaration wins depending on compilation order."
@@ -68,7 +70,8 @@ def detect_frontname_conflicts(routes: list[RouteRow]) -> list[tuple[int, Qualit
     duplicate route id: two modules can share a route id with different
     frontNames (or vice versa) without either symptom necessarily implying
     the other, so this is tracked as its own check_type rather than folded
-    into route_id_conflict.
+    into route_id_conflict. The same frontName under the same route id is not
+    flagged, see detect_route_id_conflicts.
     """
     groups: dict[tuple[str, str], list[RouteRow]] = defaultdict(list)
     for r in routes:
@@ -80,10 +83,12 @@ def detect_frontname_conflicts(routes: list[RouteRow]) -> list[tuple[int, Qualit
         module_ids = {r.module_id for r in group}
         if len(module_ids) < 2:
             continue  # same-author overlap -- not a cross-module conflict
+        if len({r.route_id for r in group}) < 2:
+            continue  # modules sharing one route, not clashing over it
 
         who = ", ".join(sorted({r.module_name for r in group}))
         message = (
-            f'Multiple modules declare the same {area} routes.xml frontName "{front_name}": {who} — '
+            f'Multiple modules use the same {area} routes.xml frontName "{front_name}" for different route ids: {who} — '
             "Magento dispatches URLs by (area, frontName); an exact duplicate is ambiguous, "
             "with one module's controllers silently winning depending on compilation order."
         )

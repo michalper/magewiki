@@ -228,22 +228,23 @@ the same thing — all free, parser-derived, zero AI involved:
   name with a different backing class.
 - **GraphQL field conflicts** — two modules extending the same GraphQL type
   with the same field name, backed by a different resolver class.
-- **acl.xml resource conflicts** — two modules declaring the same admin ACL
-  resource id; Magento merges every module's ACL tree by id, so one
+- **acl.xml resource conflicts** — two modules giving the same admin ACL
+  resource id a different title; Magento merges every module's ACL tree by
+  id, so one declaration silently wins. Repeating another module's id just
+  to nest a resource under it is normal and not flagged.
+- **indexer.xml conflicts** — two modules giving the same indexer id a
+  different class; Magento merges every module's indexer table by id, so one
   declaration silently wins.
-- **indexer.xml conflicts** — two modules declaring an indexer with the same
-  id; Magento merges every module's indexer table by id, so one declaration
-  silently wins.
-- **mview.xml conflicts** — two modules declaring a materialized view with
-  the same id, the same silent-override risk as the indexer case above.
-- **routes.xml route id conflicts** — two modules declaring the same URL
-  route id in the same area (frontend or adminhtml); Magento resolves a
-  route id to a URL by reverse lookup (`getUrl()`), so a duplicate is
-  ambiguous.
-- **routes.xml frontName conflicts** — two modules declaring the same
-  frontName (the literal URL segment Magento dispatches on) in the same
-  area, a genuine URL-routing ambiguity distinct from the route id case
-  above.
+- **mview.xml conflicts** — two modules giving the same materialized view id
+  a different class, the same silent-override risk as the indexer case above.
+- **routes.xml route id conflicts** — two modules giving the same URL route
+  id a different frontName in the same area (frontend or adminhtml); Magento
+  resolves a route id to a URL by reverse lookup (`getUrl()`), so the result
+  is ambiguous. A module joining another module's route is not flagged.
+- **routes.xml frontName conflicts** — two modules using the same frontName
+  (the literal URL segment Magento dispatches on) for different route ids in
+  the same area, a genuine URL-routing ambiguity distinct from the route id
+  case above.
 - **widget.xml id conflicts** — two modules declaring a widget with the same
   id; Magento merges every module's widget table into one global namespace
   by id, the same silent-override risk as the indexer case above.

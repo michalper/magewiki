@@ -30,8 +30,8 @@ def test_route_id_no_conflict_across_different_areas():
 
 def test_flags_a_real_cross_module_route_id_conflict():
     routes = [
-        _route(1, "Vendor_A", area="frontend", route_id="shared_route"),
-        _route(2, "Vendor_B", area="frontend", route_id="shared_route"),
+        _route(1, "Vendor_A", area="frontend", route_id="shared_route", front_name="vendor-a"),
+        _route(2, "Vendor_B", area="frontend", route_id="shared_route", front_name="vendor-b"),
     ]
 
     findings = detect_route_id_conflicts(routes)
@@ -44,6 +44,13 @@ def test_flags_a_real_cross_module_route_id_conflict():
         assert "frontend" in finding.message
         assert "Vendor_A" in finding.message
         assert "Vendor_B" in finding.message
+
+
+def test_no_conflict_when_a_module_adds_its_controllers_to_another_modules_route():
+    # E.g. Magento_ConfigurableProduct joining Magento_Catalog's admin route.
+    routes = [_route(1, "Vendor_A"), _route(2, "Vendor_B")]
+    assert detect_route_id_conflicts(routes) == []
+    assert detect_frontname_conflicts(routes) == []
 
 
 def test_frontname_no_conflict_across_different_areas():
