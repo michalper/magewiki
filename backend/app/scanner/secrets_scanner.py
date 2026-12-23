@@ -4,7 +4,7 @@ from app.scanner.dto import QualityFinding
 
 # Filters out assignments that are obviously placeholders, not real secrets.
 _PLACEHOLDER_RE = re.compile(
-    r"(xxx|example|changeme|change_me|dummy|placeholder|your[_-]?\w*|todo|test(ing)?|redacted|sample|<|\{\{)",
+    r"(xxx|example|changeme|change_me|dummy|placeholder|your[_-]?\w*|todo|(?<![a-z])test(ing)?|redacted|sample|<|\{\{)",
     re.IGNORECASE,
 )
 
@@ -21,14 +21,49 @@ _BRANDED_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # by SonarCloud python:S5842/S6323): that would be redundant with the
     # outer "?" and match the empty string pointlessly.
     ("PEM private key", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
-    ("Basic-auth URL credential", re.compile(r"[a-z][a-z0-9+.-]*://[^\s/'\"]+:[^\s/'\"@]+@")),
+    ("Basic-auth URL credential", re.compile(r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/'\"]+:[^\s/'\"@]+@")),
 ]
 
+_KEYWORD = r"(?:password|passwd|secret|api[_-]?key|token)"
+
 # A literal string assigned to something that looks like a credential —
-# filtered through _PLACEHOLDER_RE above to cut false positives.
-_GENERIC_SECRET_RE = re.compile(
-    r"""(?i)\b(password|passwd|secret|api[_-]?key|token)\b\s*=>?\s*['"]([^'"]{6,})['"]"""
+# filtered through _PLACEHOLDER_RE above to cut false positives. The whole name
+# may be longer than the keyword ($dbPassword, SECRET_KEY) and be an array key or
+# an argument ('api_key' => '...', define('API_KEY', '...')).
+# Lengths are bounded so that a long generated string can't make this quadratic.
+_ASSIGNED_RE = re.compile(
+    rf"""(?ix) (?<![\w-]) ([\w-]{{0,40}}{_KEYWORD}[\w-]{{0,40}}) (['"]?) \s*(=>?|,)\s* (['"])([^'"]{{6,}})\4"""
 )
+# The same in etc/config.xml, where a module's default settings live.
+_XML_VALUE_RE = re.compile(rf"(?i)<([\w-]{{0,40}}{_KEYWORD}[\w-]{{0,40}})(?:\s[^>]*)?>\s*([^<\s]+)\s*</")
+_BARE_KEYWORD_RE = re.compile(rf"(?i){_KEYWORD}")
+
+
+def _looks_generated(value: str) -> bool:
+    """Letters and digits, no spaces, not a name like "oauth2_token". Every
+    label, config path and field name that Magento code assigns to such keys
+    fails this (checked on Magento core and 16 public extensions)."""
+    return (
+        len(value) >= 8
+        and not re.search(r"\s", value)
+        and re.search(r"[A-Za-z]", value) is not None
+        and re.search(r"\d", value) is not None
+        and not _BARE_KEYWORD_RE.search(value)
+    )
+
+
+def _is_plain_assignment(match: re.Match[str]) -> bool:
+    """`$password = '...'`, `->password = '...'` or `const PASSWORD = '...'`: clear
+    enough to take any value, unlike `"?token=" . $x . "..."` or a constant that
+    only repeats its own name (APIKEY = 'apikey')."""
+    name, quote, operator, value = match.group(1), match.group(2), match.group(3), match.group(5)
+    return (
+        operator == "="
+        and not quote
+        and match.string[max(match.start() - 1, 0)] in "$> "
+        and _BARE_KEYWORD_RE.fullmatch(name) is not None
+        and _BARE_KEYWORD_RE.fullmatch(value) is None
+    )
 
 
 def _redact(value: str) -> str:
@@ -54,9 +89,17 @@ def _scan_text(source: str, relative_file_path: str) -> list[QualityFinding]:
             for match in pattern.finditer(source)
         )
 
-    for match in _GENERIC_SECRET_RE.finditer(source):
-        value = match.group(2)
-        if _PLACEHOLDER_RE.search(value):
+    # Test/ is full of made-up passwords; only a branded key above is worth
+    # reporting there.
+    if relative_file_path.lower().startswith(("test/", "tests/")):
+        return findings
+
+    if relative_file_path.endswith(".xml"):
+        candidates = [(m, m.group(2), False) for m in _XML_VALUE_RE.finditer(source)]
+    else:
+        candidates = [(m, m.group(5), _is_plain_assignment(m)) for m in _ASSIGNED_RE.finditer(source)]
+    for match, value, any_value in candidates:
+        if _PLACEHOLDER_RE.search(value) or not (any_value or _looks_generated(value)):
             continue
         findings.append(
             QualityFinding(
@@ -71,7 +114,7 @@ def _scan_text(source: str, relative_file_path: str) -> list[QualityFinding]:
     return findings
 
 
-def scan_hardcoded_secrets(php_sources: dict[str, bytes]) -> list[QualityFinding]:
+def scan_hardcoded_secrets(sources: dict[str, bytes]) -> list[QualityFinding]:
     """Pure regex over raw source text — no subprocess, no AST. The matched
     secret value is never stored, only a short redacted preview.
 
@@ -80,7 +123,7 @@ def scan_hardcoded_secrets(php_sources: dict[str, bytes]) -> list[QualityFinding
     per scan) instead of re-walking and re-reading every file itself.
     """
     findings: list[QualityFinding] = []
-    for relative_file_path, content in php_sources.items():
+    for relative_file_path, content in sources.items():
         source = content.decode("utf-8", errors="replace")
         findings.extend(_scan_text(source, relative_file_path))
     return findings
