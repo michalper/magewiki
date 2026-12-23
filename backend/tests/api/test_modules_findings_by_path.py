@@ -154,3 +154,20 @@ async def test_a_module_with_no_findings_is_still_reported_with_an_empty_list(db
         await _cleanup(db_session, module)
 
     assert body["modules"][0]["findings"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_store_is_a_404_and_a_trailing_slash_is_not_one(db_session):
+    module = await _make_module(db_session, name="Vendor_Foo", path="app/code/Vendor/Foo")
+    await db_session.commit()
+
+    try:
+        body = await _get(["app/code/Vendor/Foo/a.php"], repo_root=f"{REPO_ROOT}/")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            unknown = await client.get("/modules/findings-by-path", params={"repo_root": "/typo", "paths": "a.php"})
+    finally:
+        await _cleanup(db_session, module)
+
+    assert [m["name"] for m in body["modules"]] == ["Vendor_Foo"]
+    assert unknown.status_code == 404
+    assert "/typo" in unknown.json()["detail"]
