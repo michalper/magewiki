@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 
 from app.models import (
     AclResource,
+    ConfigField,
     CronJob,
     DbTable,
     DiPlugin,
@@ -63,6 +64,8 @@ TRUTH: dict[Any, Callable[[Path], int]] = {
     EventObserver: lambda root: sum(
         1 for el in _elements(root, ("etc/events.xml", "etc/*/events.xml"), "event/observer") if el.get("instance")
     ),
+    # A <field> under <depends> names another field, it doesn't declare one.
+    ConfigField: _count("etc/adminhtml/system.xml", "etc/adminhtml/system/**/*.xml", xpath=".//group/field"),
     CronJob: _count("etc/crontab.xml", xpath=".//job"),
     WebapiRoute: _count("etc/webapi.xml", xpath="route"),
     DbTable: _count("etc/db_schema.xml", xpath="table"),
@@ -77,12 +80,12 @@ TRUTH: dict[Any, Callable[[Path], int]] = {
 }
 
 
-async def _differences(db_session, repo_root: Path) -> dict[str, str]:
+async def _differences(db_session, repo_root: Path, truths: dict[Any, Callable[[Path], int]]) -> dict[str, str]:
     await scan_repository(str(repo_root), db_session)
     modules = (await db_session.scalars(select(Module).where(Module.repo_root == str(repo_root)))).all()
     assert modules
     differences = {}
-    for model, truth in TRUTH.items():
+    for model, truth in truths.items():
         stored = dict(
             (await db_session.execute(select(model.module_id, func.count()).group_by(model.module_id))).tuples().all()
         )
@@ -99,10 +102,12 @@ async def test_stored_facts_match_a_composer_style_store(db_session):
     module_root = COMPOSER_STORE / "vendor" / "acme-corp" / "module-shapes.v2"
     assert [model.__tablename__ for model, truth in TRUTH.items() if truth(module_root) == 0] == []
 
-    assert await _differences(db_session, COMPOSER_STORE.resolve()) == {}
+    assert await _differences(db_session, COMPOSER_STORE.resolve(), TRUTH) == {}
 
 
 @requires_magento_fixture
 @pytest.mark.asyncio
 async def test_stored_facts_match_a_real_magento(db_session):
-    assert await _differences(db_session, Path(os.environ[MAGENTO_FIXTURE_ENV]).resolve()) == {}
+    # Several of Magento_Paypal's fields share one config path, which is stored once.
+    truths = {model: truth for model, truth in TRUTH.items() if model is not ConfigField}
+    assert await _differences(db_session, Path(os.environ[MAGENTO_FIXTURE_ENV]).resolve(), truths) == {}

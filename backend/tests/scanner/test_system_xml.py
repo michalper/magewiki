@@ -56,3 +56,49 @@ def test_parse_system_xml_skips_sections_groups_and_fields_without_an_id(tmp_pat
         encoding="utf-8",
     )
     assert parse_system_xml(path) == []
+
+
+def _paths(path: Path) -> list[str]:
+    return [f"{f.section_id}/{f.group_id}/{f.field_id}" for f in parse_system_xml(path)]
+
+
+def test_nested_groups_add_a_path_segment_and_config_path_replaces_it(tmp_path: Path):
+    path = tmp_path / "system.xml"
+    path.write_text(
+        '<config><system><section id="payment"><group id="acme"><field id="active"/>'
+        '<group id="advanced"><field id="timeout"/>'
+        '<field id="title"><config_path>payment/acme_pay/title</config_path></field>'
+        "</group></group><field id=\"no_group\"/></section></system></config>"
+    )
+    assert _paths(path) == ["payment/acme/active", "payment/acme/advanced/timeout", "payment/acme_pay/title"]
+
+
+def test_included_files_are_read_in_place(tmp_path: Path):
+    (tmp_path / "system").mkdir()
+    path = tmp_path / "system.xml"
+    path.write_text(
+        '<config><system><section id="payment">'
+        '<include path="Acme_Pay::system/card.xml"/>'
+        '<group id="more"><include path="Acme_Pay::system/card.xml"/></group>'
+        '<include path="Acme_Pay::system/missing.xml"/><include/>'
+        "</section></system></config>"
+    )
+    # Includes itself, which must not go on forever.
+    (tmp_path / "system" / "card.xml").write_text(
+        '<include><group id="card"><field id="debug"/><include path="Acme_Pay::system/card.xml"/></group></include>'
+    )
+    assert _paths(path) == ["payment/card/debug", "payment/more/card/debug"]
+
+
+def test_an_include_cannot_leave_the_module(tmp_path: Path):
+    outside = '<include><group id="g"><field id="outside"/></group></include>'
+    (tmp_path / "outside.xml").write_text(outside)
+    module = tmp_path / "module"
+    module.mkdir()
+    (module / "link.xml").symlink_to(tmp_path / "outside.xml")
+    path = module / "system.xml"
+    path.write_text(
+        '<config><system><section id="s"><include path="A_B::../outside.xml"/>'
+        '<include path="A_B::link.xml"/></section></system></config>'
+    )
+    assert _paths(path) == []

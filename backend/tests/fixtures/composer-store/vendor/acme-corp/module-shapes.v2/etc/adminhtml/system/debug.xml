@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<include>
+    <group id="debug" type="text" sortOrder="30">
+        <label>Debug</label>
+        <field id="log" type="select" sortOrder="10">
+            <label>Write a log</label>
+            <depends>
+                <field id="*/general/enabled">1</field>
+            </depends>
+        </field>
+    </group>
+</include>

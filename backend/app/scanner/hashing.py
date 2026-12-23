@@ -16,7 +16,7 @@ from app.scanner.discovery import is_safe_to_read, walk_module_source_files
 #
 # Deliberately not hashed: files support for which came after stores had already
 # been analyzed (layout, extension_attributes.xml, di.xml/events.xml of an area,
-# etc/widget.xml). Each hashed file is a paid LLM analysis, so adding one here
+# etc/widget.xml, files included by system.xml). Each hashed file is a paid LLM analysis, so adding one here
 # re-analyzes every module that has it. Their facts are re-read on every scan
 # anyway and reach the next synthesis.
 _FIXED_FILES = (
