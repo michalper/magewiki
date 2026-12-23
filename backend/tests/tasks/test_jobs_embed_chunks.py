@@ -1,3 +1,5 @@
+import asyncio
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -5,6 +7,7 @@ import pytest
 from sqlalchemy import delete, select, update
 
 from app.analyzer.client import LlmCallResult
+from app.analyzer.facts import FileAnalysisFact
 from app.analyzer.schemas import ModuleDoc
 from app.models import (
     AnalysisCache,
@@ -355,3 +358,82 @@ async def test_a_no_change_rescan_keeps_method_chunks(demo_store_path: Path, db_
     ).all()
     assert len(method_chunks) == 2
     assert any("beforeSubmitAll" in c.text for c in method_chunks)
+
+
+@pytest.mark.asyncio
+async def test_two_modules_with_the_same_texts_embed_at_the_same_time(db_session, monkeypatch):
+    """Each job keeps its cache rows locked until it commits. Writing the same rows
+    in opposite order used to deadlock, and one of the modules ended up failed."""
+    monkeypatch.setattr("app.tasks.jobs._EMBED_BATCH_SIZE", 1)
+
+    async def _never_exceeded(session):
+        return False
+
+    calls: list[str] = []
+    fake_embed = _fake_embed_texts_batch(calls)
+
+    async def _slow_embed(texts: list[str], **kwargs):
+        await asyncio.sleep(0.1)  # lets the two jobs take turns
+        return await fake_embed(texts, **kwargs)
+
+    monkeypatch.setattr("app.tasks.jobs.is_budget_exceeded", _never_exceeded)
+    monkeypatch.setattr("app.tasks.jobs.embed_texts_batch", _slow_embed)
+
+    cache = AnalysisCache(
+        content_hash="deadlock",
+        model="m",
+        prompt_version="p",
+        kind="module_synthesis",
+        response={},
+        tokens_in=0,
+        tokens_out=0,
+        cost_usd=0,
+    )
+    db_session.add(cache)
+    await db_session.flush()
+    orders: dict[int, tuple[str, str]] = {}
+
+    async def _file_analyses(_session, module_id: int) -> list[FileAnalysisFact]:
+        return [
+            FileAnalysisFact(relative_path=f"{text}.php", file_summary=f"deadlock {text}", notable_behavior=None)
+            for text in orders[module_id]
+        ]
+
+    monkeypatch.setattr("app.tasks.jobs.gather_file_analyses", _file_analyses)
+    modules = []
+    for name, order in {"A": ("one", "two"), "B": ("two", "one")}.items():
+        module = Module(
+            repo_root="/tmp/embed-deadlock",
+            name=name,
+            path=name,
+            source_type="app_code",
+            state="embedding",
+            current_hash=name,
+            last_scanned_at=datetime.now(UTC),
+        )
+        db_session.add(module)
+        await db_session.flush()
+        orders[module.id] = order
+        doc = _fake_doc().model_copy(update={"summary": f"module {name}"})
+        db_session.add(
+            ModuleDocument(
+                module_id=module.id,
+                doc=doc.model_dump(mode="json"),
+                content_hash=name,
+                model="m",
+                prompt_version="p",
+                cache_id=cache.id,
+            )
+        )
+        modules.append(module)
+    await db_session.commit()
+
+    await asyncio.gather(*(embed_chunks(None, module.id, module.current_hash) for module in modules))
+
+    for module in modules:
+        await db_session.refresh(module)
+    assert [(m.state, m.last_error) for m in modules] == [("up_to_date", None)] * 2
+
+    await db_session.execute(delete(Module).where(Module.id.in_([m.id for m in modules])))
+    await db_session.execute(delete(AnalysisCache).where(AnalysisCache.id == cache.id))
+    await db_session.commit()
