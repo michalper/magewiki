@@ -17,6 +17,8 @@ static-analysis checks); Vendor_PhpunitSample carries a real, deliberately
 failing PHPUnit run (phpunit_failure), also only provable against the real
 sidecar. Vendor_UndeclaredDep injects a ConflictA class without declaring
 ConflictA (undeclared_dependency, Phase 34).
+Acme_VendorInstalled lives in vendor/ like a Composer-installed module; its
+PHPStan/Rector findings are also only provable against the real sidecar.
 """
 from pathlib import Path
 

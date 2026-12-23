@@ -63,6 +63,20 @@ test("Vendor_QualityChecks shows every single-module check this fixture is desig
   }
 });
 
+test("a module in the store's vendor/ gets the same PHP checks as one in app/code", async ({ page }) => {
+  test.skip(!(await hasSecondScanRoot()), "MAGEWIKI_SCAN_ROOT_2 not configured for this run");
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Acme_VendorInstalled");
+  await expect(page.getByText(/^1 of \d+ modules$/)).toBeVisible();
+
+  // PHPStan and Rector used to exclude any path containing "vendor", so they
+  // reported nothing at all for modules installed by Composer.
+  const table = page.locator("table");
+  await expect(table.getByText("1 phpstan", { exact: true })).toBeVisible();
+  await expect(table.getByText("1 php-compat", { exact: true })).toBeVisible();
+});
+
 test("Vendor_PhpunitSample shows a real failing PHPUnit test", async ({ page }) => {
   test.skip(!(await hasSecondScanRoot()), "MAGEWIKI_SCAN_ROOT_2 not configured for this run");
 

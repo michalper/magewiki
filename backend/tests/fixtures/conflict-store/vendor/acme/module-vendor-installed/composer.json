@@ -1,0 +1,6 @@
+{
+    "name": "acme/module-vendor-installed",
+    "description": "Fixture: a module installed by Composer, i.e. living in the store's vendor/",
+    "type": "magento2-module",
+    "license": "MIT"
+}

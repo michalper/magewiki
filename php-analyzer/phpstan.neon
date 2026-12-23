@@ -32,14 +32,7 @@ parameters:
     # these declarations exist for PHPStan's class reflection.
     scanFiles:
         - magento-core.stub
-    excludePaths:
-        - '*/vendor/*'
-        # Standard Magento 2 module test layout (Test/Unit, Test/Integration) in
-        # every module, not Ordo-specific — PHPUnit mock/stub chains
-        # ($mock->expects()->method()->willReturn()) are a different noise
-        # source than the stub coverage above and dominate real-fleet counts:
-        # verified empirically that 10204 of 11788 remaining findings against
-        # a real 828-class module were inside */Test/* before this exclusion.
-        # Test-code quality is a different concern than the production
-        # business logic these findings are meant to flag.
-        - '*/Test/*'
+    # excludePaths is not set here but in the overlay too, because it has to be
+    # anchored to the scanned module: a bare '*/vendor/*' also matches the path
+    # of a module that itself lives in a store's vendor/, i.e. every module
+    # installed by Composer, which PHPStan then reported as having no files.
