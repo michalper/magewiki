@@ -17,7 +17,7 @@ def parse_menu_xml(path: Path) -> list[MenuItemEntry]:
         return []
 
     entries: list[MenuItemEntry] = []
-    for add_el in root.findall("add"):
+    for add_el in root.findall("menu/add"):
         menu_item_id = add_el.get("id")
         if not menu_item_id:
             continue

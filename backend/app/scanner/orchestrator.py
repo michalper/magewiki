@@ -279,11 +279,7 @@ def _parse_module(d: DiscoveredModule) -> _ParsedModule:
         *parse_routes_xml(d.root / "etc" / "frontend" / "routes.xml", "frontend"),
         *parse_routes_xml(d.root / "etc" / "adminhtml" / "routes.xml", "adminhtml"),
     ]
-    widgets = [
-        *parse_widget_xml(d.root / "view" / "base" / "widget.xml"),
-        *parse_widget_xml(d.root / "view" / "frontend" / "widget.xml"),
-        *parse_widget_xml(d.root / "view" / "adminhtml" / "widget.xml"),
-    ]
+    widgets = parse_widget_xml(d.root / "etc" / "widget.xml")
     layout_ops = parse_module_layouts(d.root)
     extension_attributes = parse_extension_attributes_xml(d.root / "etc" / "extension_attributes.xml")
     menu_items = parse_menu_xml(d.root / "etc" / "adminhtml" / "menu.xml")

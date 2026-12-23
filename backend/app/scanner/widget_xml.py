@@ -5,9 +5,8 @@ from app.scanner.xml_parse_utils import parse_xml_root
 
 
 def parse_widget_xml(path: Path) -> list[WidgetEntry]:
-    """Parse a module's view/{base,frontend,adminhtml}/widget.xml into
-    structured facts -- widget declarations Magento merges into one global
-    id namespace regardless of which view dir they came from (unlike
+    """Parse a module's etc/widget.xml into structured facts -- widget
+    declarations Magento merges into one global id namespace (unlike
     routes.xml, there's no per-area uniqueness constraint here). Same role
     lxml plays for di.xml/indexer.xml: facts come from the parser, not the
     LLM.

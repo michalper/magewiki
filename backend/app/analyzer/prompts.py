@@ -215,7 +215,7 @@ def build_module_synthesis_prompt(facts: ModuleFacts) -> str:
         lines.extend(f"- [{area}] {route_id} -> frontName {front_name}" for area, route_id, front_name in facts.routes)
 
     if facts.widgets:
-        lines.append("\nWidgets (from view/widget.xml):")
+        lines.append("\nWidgets (from widget.xml):")
         lines.extend(f"- {widget_id} -> {class_name}" for widget_id, class_name in facts.widgets)
 
     if facts.menu_items:
