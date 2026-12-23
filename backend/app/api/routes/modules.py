@@ -1510,6 +1510,7 @@ class SimilarModuleEntry(BaseModel):
 
     module_id: int
     name: str
+    repo_root: str
     composer_name: str | None
     similarity: float
 
@@ -1535,7 +1536,11 @@ async def get_similar_modules(
     similar = await find_similar_modules(session, module_id, limit=limit)
     return [
         SimilarModuleEntry(
-            module_id=s.module_id, name=s.name, composer_name=s.composer_name, similarity=s.similarity
+            module_id=s.module_id,
+            name=s.name,
+            repo_root=s.repo_root,
+            composer_name=s.composer_name,
+            similarity=s.similarity,
         )
         for s in similar
     ]

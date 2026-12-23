@@ -11,10 +11,14 @@ def _format_text(digest: FleetDigest) -> str:
     if not digest.new_modules and not digest.changed_modules:
         return "MageWiki-AI weekly fleet digest: no changes in the fleet this week."
 
+    def label(module_id: int, module_name: str) -> str:
+        store = digest.stores.get(module_id)
+        return f"{module_name} ({store})" if store else module_name
+
     lines = ["MageWiki-AI weekly fleet digest:"]
-    lines.extend(f"- {module_name}: newly scanned" for _module_id, module_name in digest.new_modules)
+    lines.extend(f"- {label(module_id, module_name)}: newly scanned" for module_id, module_name in digest.new_modules)
     lines.extend(
-        f"- {change.module_name}: {change.previous_total}→{change.current_total} findings"
+        f"- {label(change.module_id, change.module_name)}: {change.previous_total}→{change.current_total} findings"
         for change in digest.changed_modules
     )
     lines.append(f"Fleet-wide finding delta: {digest.total_delta:+d}")

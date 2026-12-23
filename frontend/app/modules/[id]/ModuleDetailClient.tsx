@@ -686,7 +686,7 @@ export default function ModuleDetailClient({ id }: { id: string }) {
             </dl>
           </div>
 
-          <SimilarModulesCard moduleId={id} />
+          <SimilarModulesCard moduleId={id} repoRoot={moduleQuery.data.repo_root} />
 
           <div id="readme" className="flex flex-col gap-4 scroll-mt-20">
             {readmeQuery.isLoading && (

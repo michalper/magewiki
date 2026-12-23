@@ -1430,6 +1430,8 @@ export interface components {
             module_id: number;
             /** Name */
             name: string;
+            /** Repo Root */
+            repo_root: string;
             /** Composer Name */
             composer_name: string | null;
             /** Similarity */
