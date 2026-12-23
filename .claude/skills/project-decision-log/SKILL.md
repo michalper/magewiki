@@ -5241,6 +5241,13 @@ parser expected and not the shape Magento writes.
 - **PHP syntax trees are walked without recursion**; generated code nests deeper
   than Python's recursion limit.
 
+**`magento-core.stub` only without a real Magento (recorded 2026-12-23):** PHPStan
+takes a `scanFiles` class over the autoloaded one, so the stub's empty classes
+replaced the real ones in every full store. Most findings were false (434 → 227
+on `Magento_Newsletter`, 943 → 173 on `Ordo_Automation`) and real ones were hidden.
+The stub is still used when there is no Magento next to the module, or when its
+autoloader can't be loaded. Migration 0060 re-checks every module once.
+
 **Services restart by themselves (recorded 2026-12-23):** every long-running
 service in `docker-compose.yml` has `restart: unless-stopped`. arq exits when it
 loses Redis, so a short Redis restart used to end the worker for good while
