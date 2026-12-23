@@ -1,12 +1,14 @@
 import hashlib
 import hmac
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.api.routes.modules import _validate_scan_path
 from app.config import settings
+from app.scanner.multi_store import find_store_roots
 from app.tasks.queue import get_arq_pool
 
 router = APIRouter()
@@ -53,11 +55,21 @@ async def webhook_scan(request: Request) -> WebhookScanResponse:
         raise HTTPException(status_code=400, detail=f"not a directory: {path}")
     _validate_scan_path(path)
 
+    # Like POST /scan, a folder of several stores means every store in it.
+    roots = [str(root) for root in find_store_roots(Path(path).resolve()) if settings.is_within_scan_roots(str(root))]
+    if not roots:
+        raise HTTPException(status_code=400, detail=f"no Magento store or module found in {path}")
+
+    enqueued = [await _enqueue_scan(root) for root in roots]
+    return WebhookScanResponse(status="enqueued" if any(enqueued) else "duplicate")
+
+
+async def _enqueue_scan(repo_root: str) -> bool:
     pool = await get_arq_pool()
     # arq refuses an id that is queued or running. A running scan may already have
     # read the files this push changed, so one more scan may wait behind it; further
     # pushes until then are covered by that one.
-    for job_id in (f"webhook-scan:{path}", f"webhook-scan:{path}:next"):
-        if await pool.enqueue_job("scan_repository_job", path, _job_id=job_id) is not None:
-            return WebhookScanResponse(status="enqueued")
-    return WebhookScanResponse(status="duplicate")
+    for job_id in (f"webhook-scan:{repo_root}", f"webhook-scan:{repo_root}:next"):
+        if await pool.enqueue_job("scan_repository_job", repo_root, _job_id=job_id) is not None:
+            return True
+    return False

@@ -439,6 +439,22 @@ first real query.
    every per-module failure is reported there, not just a silent module
    count — before checking `docker compose logs api`.
 
+### Rescan on every push
+
+Every known store is rescanned at 03:00 (UTC in the Docker setup). To see changes
+right after a deploy, set `WEBHOOK_HMAC_SECRET` in `.env` (at least 16 characters),
+recreate the containers and call the webhook from your CI once the new code is on
+the machine MageWiki reads it from:
+
+```bash
+BODY='{"path": "/sites/my-store"}'   # as the MageWiki containers see it
+SIGNATURE=$(printf %s "$BODY" | openssl dgst -sha256 -hmac "$WEBHOOK_HMAC_SECRET" | sed 's/^.*= //')
+curl --fail -H "X-Signature-256: sha256=$SIGNATURE" --data-raw "$BODY" https://magewiki.example.com/webhooks/scan
+```
+
+`path` can be one store or a folder with several. The answer comes at once and the
+scan runs in the background.
+
 ### Running tests
 
 ```bash
