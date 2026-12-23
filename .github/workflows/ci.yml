@@ -529,12 +529,11 @@ jobs:
           kubectl describe pods -n magewiki
           kubectl logs -n magewiki -l app --all-containers --tail=200 || true
 
-  rag-eval-comment:
+  rag-eval:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -555,6 +554,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-backend-env
       - run: poetry run python -m app.evaluation.run_ci_eval
-      - uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v3
-        with:
-          path: backend/app/evaluation/report/ci_eval_comment.md
+      # The run's summary page, not a PR comment: every comment sends an email.
+      - run: cat app/evaluation/report/ci_eval_comment.md >> "$GITHUB_STEP_SUMMARY"
