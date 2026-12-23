@@ -2,6 +2,14 @@ import { throwIfAccessTokenRequired, withAccessToken } from "@/lib/access-token"
 
 export const apiUrl = () => process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+// The backend's own explanation of a failed request when it sent one. `detail`
+// is a list of objects for FastAPI's request-validation errors (422), which
+// would read as "[object Object]", so only a string is shown as is.
+export async function responseError(res: Response): Promise<Error> {
+  const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  return new Error(typeof body?.detail === "string" ? body.detail : `API responded with ${res.status}`);
+}
+
 // Shared by every page's plain JSON fetch (GET or PATCH) — was independently
 // re-typed in 8 files. Surfaces the backend's own error `detail` when present
 // (previously only the settings PATCH call did this; every other call site
@@ -18,12 +26,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   const res = await fetch(`${apiUrl()}${path}`, { ...init, headers });
   throwIfAccessTokenRequired(res);
   if (!res.ok) {
-    // res.json() is `Promise<any>` by lib.dom's own typing -- this cast is
-    // this function's one network-edge trust boundary (see
-    // eslint.config.mjs's own no-explicit-any comment), not an implicit
-    // `any` leak: the backend's own error body shape, asserted explicitly.
-    const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(body?.detail ?? `API responded with ${res.status}`);
+    throw await responseError(res);
   }
   return res.json() as Promise<T>;
 }

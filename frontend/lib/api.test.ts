@@ -74,6 +74,13 @@ describe("apiFetch", () => {
     await expect(apiFetch("/modules/999")).rejects.toThrow("module not found");
   });
 
+  it("falls back to a generic message when detail is a list of validation errors", async () => {
+    const body = JSON.stringify({ detail: [{ msg: "field required" }] });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body, { status: 422 })));
+
+    await expect(apiFetch("/modules")).rejects.toThrow("API responded with 422");
+  });
+
   it("falls back to a generic message when the body isn't JSON", async () => {
     vi.stubGlobal(
       "fetch",

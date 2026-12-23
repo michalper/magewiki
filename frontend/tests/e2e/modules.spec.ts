@@ -34,12 +34,10 @@ test("scanning a path outside the configured scan roots shows the real error", a
   await page.getByLabel("Path to scan").fill("/this/path/does/not/exist");
   await page.getByRole("button", { name: "Scan", exact: true }).click();
 
-  // /scan/stream rejects an invalid path with a 400 *before* the SSE stream
-  // ever starts (_validate_scan_path, app/api/routes/modules.py) -- streamSse
-  // (lib/sse.ts) throws a generic "API responded with <status>" for a
-  // non-ok response rather than surfacing the backend's real detail text,
-  // which is the actual, current behavior this asserts on.
-  await expect(page.getByText("API responded with 400")).toBeVisible();
+  // /scan/stream rejects an invalid path with a 400 before the SSE stream
+  // ever starts (_validate_scan_path, app/api/routes/modules.py); its
+  // explanation is what the user sees.
+  await expect(page.getByText(/not a directory: \/this\/path\/does\/not\/exist/)).toBeVisible();
 });
 
 test("filters narrow the module list and clear back to the full count", async ({ page }) => {

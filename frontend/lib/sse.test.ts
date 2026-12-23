@@ -39,7 +39,7 @@ describe("streamSse", () => {
     localStorage.clear();
   });
 
-  function fakeResponse(chunks: string[], { ok = true, status = 200 } = {}) {
+  function fakeResponse(chunks: string[], { status = 200 } = {}) {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -47,7 +47,7 @@ describe("streamSse", () => {
         controller.close();
       },
     });
-    return { ok, status, body: stream } as unknown as Response;
+    return new Response(stream, { status });
   }
 
   it("delivers events split arbitrarily across chunk boundaries", async () => {
@@ -93,13 +93,20 @@ describe("streamSse", () => {
   });
 
   it("throws when the response is not ok", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse([], { ok: false, status: 500 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse([], { status: 500 })));
 
     await expect(streamSse<Ev>("/x", {}, () => {})).rejects.toThrow("500");
   });
 
+  it("throws the backend's own explanation when it sent one", async () => {
+    const body = JSON.stringify({ detail: "not a directory: /nope" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse([body], { status: 400 })));
+
+    await expect(streamSse<Ev>("/x", {}, () => {})).rejects.toThrow("not a directory: /nope");
+  });
+
   it("throws AccessTokenRequiredError on a 401 instead of a generic error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse([], { ok: false, status: 401 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse([], { status: 401 })));
 
     await expect(streamSse<Ev>("/x", {}, () => {})).rejects.toBeInstanceOf(AccessTokenRequiredError);
   });
