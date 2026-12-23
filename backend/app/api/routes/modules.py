@@ -320,6 +320,9 @@ class FindingsByPathResponse(BaseModel):
 
 
 class ModuleDetail(ModuleSummary):
+    # PHP tools whose findings are missing because they gave no result, not
+    # because the code is clean.
+    php_checks_not_run: list[str] = []
     license: list[str] | None = None
     homepage: str | None = None
     authors: list[str] = []
@@ -1201,6 +1204,7 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         phpunit_tests_run=module.phpunit_tests_run,
         phpunit_tests_failed=module.phpunit_tests_failed,
         phpunit_coverage_percent=module.phpunit_coverage_percent,
+        php_checks_not_run=module.php_checks_not_run,
         finding_counts=dict(Counter(f.check_type for f in quality_findings)),
         dependencies=[d.depends_on_name for d in dependencies],
         classes=class_summaries,

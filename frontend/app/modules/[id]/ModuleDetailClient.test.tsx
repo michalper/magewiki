@@ -19,6 +19,7 @@ function moduleDetail(overrides: Partial<Record<string, unknown>> = {}) {
     state: "up_to_date",
     has_readme: true,
     has_tests: true,
+    php_checks_not_run: [],
     tags: [],
     composer_name: "vendor/module",
     setup_version: "1.0.0",
@@ -139,6 +140,15 @@ describe("ModuleDetailClient", () => {
     renderWithQueryClient(<ModuleDetailClient id="1" />);
 
     await waitFor(() => expect(screen.getByText("2/10 tests failed · 60% coverage")).toBeInTheDocument());
+  });
+
+  it("says which PHP checks gave no result instead of looking clean", async () => {
+    mockApis({ module: moduleDetail({ php_checks_not_run: ["phpstan", "rector"] }) });
+    const user = userEvent.setup();
+    renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+    await user.hover(await screen.findByText("PHP checks incomplete"));
+    expect((await screen.findAllByText(/No result from: phpstan, rector/)).length).toBeGreaterThan(0);
   });
 
   it("omits the PHPUnit badge entirely when it was never executed", async () => {
@@ -642,7 +652,8 @@ describe("ModuleDetailClient", () => {
             current_hash: "hash-a",
             state: "up_to_date",
             enabled: true,
-            finding_counts: { phpstan_error: 3 },
+            php_checks_not_run: [],
+    finding_counts: { phpstan_error: 3 },
           },
         ],
       });

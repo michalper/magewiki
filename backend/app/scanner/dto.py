@@ -232,7 +232,8 @@ class TestExecutionResult:
     QualityFinding list since pass/fail counts and a coverage percentage
     aren't individually-located findings the way a lint violation is.
     executed=False means there was nothing to run (no real vendor/bin/phpunit
-    in this checkout, or no Test/Unit directory), not a failure.
+    in this checkout, or no Test/Unit directory), not a failure -- unless
+    not_run is set: then the sidecar gave no answer and nothing is known.
     """
 
     __test__ = False  # not a pytest test class -- name just starts with "Test"
@@ -241,6 +242,7 @@ class TestExecutionResult:
     tests_run: int = 0
     tests_failed: int = 0
     coverage_percent: float | None = None
+    not_run: bool = False
 
 
 @dataclass

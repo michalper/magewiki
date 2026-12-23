@@ -85,6 +85,7 @@ from app.scanner.dto import (
     QualityFinding,
     QueueBindingEntry,
     RouteEntry,
+    TestExecutionResult,
     WebapiRouteEntry,
     WidgetEntry,
 )
@@ -120,7 +121,11 @@ from app.scanner.module_xml import InvalidModuleXmlError, parse_module_xml
 from app.scanner.multi_store import find_store_roots
 from app.scanner.mview_conflicts import MviewRow, detect_mview_conflicts
 from app.scanner.mview_xml import parse_mview_xml
-from app.scanner.php_analyzer_client import check_php_static_analysis, check_php_unit_tests
+from app.scanner.php_analyzer_client import (
+    PHP_TOOL_CHECK_TYPES,
+    check_php_static_analysis,
+    check_php_unit_tests,
+)
 from app.scanner.php_classes import catalog_module_classes
 from app.scanner.php_parse_cache import lookup_cached_entries, store_parsed_entries
 from app.scanner.plugin_conflicts import PluginRow, detect_plugin_conflicts
@@ -202,6 +207,7 @@ class ModuleScanOutcome:
     module_id: int | None = None
     module_current_hash: str | None = None
     pending_file_count: int = 0
+    php_checks_not_run: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -741,6 +747,16 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     # increases found along the way instead of a second pass over the data.
     module_alerts = await write_history_snapshots(session, root, settings.alert_check_type_tuple)
     await send_quality_alert(settings.alert_webhook_url, str(root), module_alerts)
+
+    unchecked = [m for m in result.modules if m.php_checks_not_run]
+    if unchecked:
+        # One line for the whole scan: an unreachable sidecar affects every module.
+        tools = sorted({tool for m in unchecked for tool in m.php_checks_not_run})
+        names = ", ".join(m.name for m in unchecked[:3]) + (", ..." if len(unchecked) > 3 else "")
+        result.warnings.append(
+            f"PHP checks ({', '.join(tools)}) gave no result for {len(unchecked)} module(s): {names}. "
+            "Their findings are incomplete; the next scan tries again."
+        )
 
     result.tasks_enqueued = tasks_enqueued
     yield {"event": "done", "result": result}
@@ -1562,29 +1578,55 @@ async def _persist_module(
         ]
 
     skip_file_hash_dependent_checks = existing is not None and diff.is_empty()
-    if skip_file_hash_dependent_checks:
-        session_findings = await _session_based_checks()
-        quality_findings = [*session_findings]
-    else:
-        session_findings, php_static_findings, (phpunit_result, phpunit_findings) = await asyncio.gather(
-            _session_based_checks(),
-            check_php_static_analysis(
-                pm.discovered.root, repo_root, pm.composer.php_constraint if pm.composer else None, fqcn_to_file
-            ),
-            check_php_unit_tests(pm.discovered.root, pm.composer.php_constraint if pm.composer else None),
+    # An unchanged module's PHP findings are kept as they are, except for tools
+    # that gave no result last time: those are due again.
+    php_tools = set(module.php_checks_not_run) if skip_file_hash_dependent_checks else set(PHP_TOOL_CHECK_TYPES)
+
+    async def _php_checks() -> tuple[list[QualityFinding], TestExecutionResult, list[str]]:
+        if not php_tools:
+            return [], TestExecutionResult(executed=False), []
+        # One after another: the sidecar handles a single request at a time, so a
+        # call waiting for another one would only use up its own timeout.
+        php_constraint = pm.composer.php_constraint if pm.composer else None
+        findings, not_run = await check_php_static_analysis(
+            pm.discovered.root, repo_root, php_constraint, fqcn_to_file, php_tools
         )
-        # None/None/None (not 0/0/None) means "never executed" -- only
-        # overwrite these when the check actually ran this time, same "leave
-        # it alone when there's nothing new to say" principle as the
-        # findings-preservation skip above. A module that loses its real
-        # Test/Unit directory would keep showing its last real numbers until
-        # a future check revisits this -- same accepted staleness as every
-        # other file-hash-dependent check here.
-        if phpunit_result.executed:
-            module.phpunit_tests_run = phpunit_result.tests_run
-            module.phpunit_tests_failed = phpunit_result.tests_failed
-            module.phpunit_coverage_percent = phpunit_result.coverage_percent
-        quality_findings = [
+        if "phpunit" not in php_tools:
+            return findings, TestExecutionResult(executed=False), not_run
+        phpunit_result, phpunit_findings = await check_php_unit_tests(pm.discovered.root, php_constraint)
+        if phpunit_result.not_run:
+            not_run = [*not_run, "phpunit"]
+        return [*findings, *phpunit_findings], phpunit_result, not_run
+
+    session_findings, (php_findings, phpunit_result, php_checks_not_run) = await asyncio.gather(
+        _session_based_checks(), _php_checks()
+    )
+    module.php_checks_not_run = php_checks_not_run
+    outcome.php_checks_not_run = php_checks_not_run
+    # None/None/None (not 0/0/None) means "never executed" -- only
+    # overwrite these when the check actually ran this time, same "leave
+    # it alone when there's nothing new to say" principle as the
+    # findings-preservation skip above. A module that loses its real
+    # Test/Unit directory would keep showing its last real numbers until
+    # a future check revisits this -- same accepted staleness as every
+    # other file-hash-dependent check here.
+    if phpunit_result.executed:
+        module.phpunit_tests_run = phpunit_result.tests_run
+        module.phpunit_tests_failed = phpunit_result.tests_failed
+        module.phpunit_coverage_percent = phpunit_result.coverage_percent
+
+    quality_findings = [*session_findings, *php_findings]
+    if skip_file_hash_dependent_checks:
+        rerun = php_tools - set(php_checks_not_run)
+        if rerun:
+            await session.execute(
+                delete(ModuleQualityFinding).where(
+                    ModuleQualityFinding.module_id == module.id,
+                    ModuleQualityFinding.check_type.in_([PHP_TOOL_CHECK_TYPES[tool] for tool in rerun]),
+                )
+            )
+    else:
+        quality_findings += [
             *composer_completeness_findings(pm.composer),
             *check_license_risk(
                 pm.composer.license if pm.composer else None, settings.license_risk_prefix_tuple
@@ -1592,9 +1634,6 @@ async def _persist_module(
             *scan_deprecated_annotations(php_sources),
             *scan_hardcoded_secrets(php_sources),
             *find_missing_acl(classes),
-            *session_findings,
-            *php_static_findings,
-            *phpunit_findings,
         ]
     for finding in quality_findings:
         session.add(
