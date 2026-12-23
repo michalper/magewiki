@@ -25,6 +25,7 @@ function mod(overrides: Partial<Record<string, unknown>> = {}) {
     has_tests: true,
     has_module_doc: true,
     finding_counts: {},
+    php_checks_not_run: [],
     ...overrides,
   };
 }
@@ -148,6 +149,21 @@ describe("formatSpendTooltip", () => {
 });
 
 describe("StatsPage", () => {
+  it("says when PHP checks are missing, instead of showing their zeros as clean code", async () => {
+    mockModules([mod(), mod({ id: 2, name: "Vendor_Unchecked", php_checks_not_run: ["phpstan"] })]);
+    renderWithQueryClient(<StatsPage />);
+
+    expect(await screen.findByText(/PHP checks are incomplete for 1 of 2 modules/)).toBeInTheDocument();
+  });
+
+  it("doesn't mention PHP checks when all of them ran", async () => {
+    mockModules([mod()]);
+    renderWithQueryClient(<StatsPage />);
+
+    expect(await screen.findByText("Modules scanned")).toBeInTheDocument();
+    expect(screen.queryByText(/PHP checks are incomplete/)).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     fetchMock.mockReset();
   });

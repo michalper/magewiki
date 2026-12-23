@@ -929,17 +929,17 @@ export interface components {
             /** Phpunit Coverage Percent */
             phpunit_coverage_percent?: number | null;
             /**
+             * Php Checks Not Run
+             * @default []
+             */
+            php_checks_not_run: string[];
+            /**
              * Finding Counts
              * @default {}
              */
             finding_counts: {
                 [key: string]: number;
             };
-            /**
-             * Php Checks Not Run
-             * @default []
-             */
-            php_checks_not_run: string[];
             /** License */
             license?: string[] | null;
             /** Homepage */
@@ -1251,6 +1251,11 @@ export interface components {
             phpunit_tests_failed?: number | null;
             /** Phpunit Coverage Percent */
             phpunit_coverage_percent?: number | null;
+            /**
+             * Php Checks Not Run
+             * @default []
+             */
+            php_checks_not_run: string[];
             /**
              * Finding Counts
              * @default {}

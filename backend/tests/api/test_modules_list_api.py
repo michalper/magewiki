@@ -116,6 +116,20 @@ async def test_list_modules_returns_every_matching_module_by_default(db_session)
 
 
 @pytest.mark.asyncio
+async def test_list_modules_says_which_php_checks_gave_no_result(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, suffix)
+    module.php_checks_not_run = ["phpstan"]
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/modules", params={"repo_root": module.repo_root})
+
+    assert [m["php_checks_not_run"] for m in response.json()["modules"]] == [["phpstan"]]
+    await _cleanup(db_session, module)
+
+
+@pytest.mark.asyncio
 async def test_list_modules_search_matches_name_or_composer_name(db_session):
     token = uuid.uuid4().hex[:8]  # the actual search term
     scope = uuid.uuid4().hex[:8]  # only for repo_root/hash uniqueness, deliberately NOT part of the search

@@ -5250,3 +5250,8 @@ parser expected and not the shape Magento writes.
 - **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
+
+**Missing results are shown where the numbers are (recorded 2026-12-24):** the scan
+result on the Modules page lists the scan's warnings, and Stats says for how many
+modules the PHP checks are incomplete. Before, only the page of a single module
+said so, and a scan without the PHP sidecar looked like a store without problems.

@@ -518,6 +518,7 @@ export default function StatsPage() {
       withReadme: modules.filter((m) => m.has_readme).length,
       withTests: modules.filter((m) => m.has_tests).length,
       withModuleDoc: modules.filter((m) => m.has_module_doc).length,
+      phpChecksIncomplete: modules.filter((m) => m.php_checks_not_run.length > 0).length,
     }),
     [modules]
   );
@@ -566,6 +567,13 @@ export default function StatsPage() {
 
       {modulesQuery.data && modules.length > 0 && (
         <>
+          {/* Without this, tools that never ran look the same as clean code. */}
+          {totals.phpChecksIncomplete > 0 && (
+            <p className="rounded-2xl bg-card p-3 text-sm shadow-sm">
+              PHP checks are incomplete for {totals.phpChecksIncomplete} of {totals.total} modules, so the
+              numbers below may be too low. The next scan runs the missing checks again.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <StatTile label="Modules scanned" value={totals.total} />
             {[...kpiTiles, ...fallbackTiles].map((tile) => (
