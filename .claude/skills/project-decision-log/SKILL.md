@@ -5261,3 +5261,10 @@ to abort its scan on unmount, so the store lock wasn't held for nobody. With
 `cacheComponents` Next only hides a visited page and keeps its state, so this
 cancelled the scan of a user who looked at another page and left the button on
 "Scanning..." for good. The stream now runs on; closing the tab still ends it.
+
+**Class names lose their leading backslash when read (recorded 2026-12-24):**
+`di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.
+Stored as written, the name matched neither `php_classes` nor other modules, so
+removal impact, the dependency graph, cleanup candidates and conflicts missed the
+relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
+class names use `class_attribute()`. Existing rows are corrected by the next scan.
