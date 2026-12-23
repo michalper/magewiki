@@ -5191,3 +5191,50 @@ simulated outages.
   outage used up all nightly retries of any module with three or more files.
 - **An expired Packagist answer is used when the refresh fails.** Dropping it hid
   known CVEs during an outage and alerted about them again as new afterwards.
+
+**Facts nobody compared with the source (recorded 2026-12-23):** found by
+comparing the database with an independent count over Magento core and 20 public
+extensions. Every one had passing tests, because the fixtures had the shape the
+parser expected and not the shape Magento writes.
+
+- **`backend/tests/test_facts_match_source.py` compares each fact table with a
+  second, stdlib-only reading of the same files.** A new fact source needs an
+  entry there and a real-shaped example in the `composer-store` fixture.
+- **`di.xml` and `events.xml` are read per area** (`etc/<area>/`), with an `area`
+  column (migration 0058). About half of core's plugins live there. Preferences
+  and virtual types conflict only within one area; a plugin also counts in every
+  area when it is declared globally.
+- **Newly read files are not hashed** (area config, `menu.xml`, `widget.xml`,
+  included `system.xml` parts): a hashed file is a paid LLM analysis.
+- **`menu.xml` items sit under `<menu>`, widgets only in `etc/widget.xml`.**
+  `system.xml` groups nest, `<include>` pulls in other files of the same module,
+  and `<config_path>` replaces the path built from the ids.
+- **Modules in `dev/tests` and `_files` directories are test data**, not part of
+  the store. `magento2-base` alone brought about 50.
+- **A class declared twice in a module is stored once, with a warning.** Before,
+  the unique constraint made the whole module fail to save.
+- **`hardcoded_secret` and `missing_acl` run on every scan**, no longer only when
+  a file changed: they cost nothing, and an unchanged module would otherwise
+  keep the findings of an older rule for good.
+- **`missing_acl` needs an action.** Magento's `ActionFactory` refuses a class
+  that doesn't implement `ActionInterface`, so helpers under
+  `Controller/Adminhtml` have no URL. The `Http*ActionInterface` names are known
+  not to declare `ADMIN_RESOURCE`; any other parent outside the module is still
+  skipped, as decided in Phase 19.
+- **PHP findings are replaced tool by tool, after the tool has answered.**
+  Deleting them first turned an outage into an improvement in the stats, history
+  and digest. PHPStan runs a second time without files that don't parse, since
+  one syntax error hides the findings of all other files.
+- **`repo_root` is added to chat tool results in the agent loop**, not in each
+  tool, and only when several stores are scanned.
+- **An unknown store fails the PR gate** (404 from the API).
+- **Conflict checks skip modules disabled in `config.php`**, except
+  `composer_conflict` and `undeclared_dependency`: a disabled module's package
+  is still installed. An unknown status counts as enabled.
+- **A module in a subfolder of `vendor/<vendor>/<package>/` uses the package's
+  `composer.json`** when it has none. Several modules can then share one
+  `composer_name`, so it isn't unique within a store.
+- **Embedding cache rows are written in hash order**, because they stay locked
+  until the job commits and modules can share texts.
+- **PHP syntax trees are walked without recursion**; generated code nests deeper
+  than Python's recursion limit.

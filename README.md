@@ -334,12 +334,12 @@ cloning the same repos:
 |---|---|
 | Modules scanned | 223 (magento/magento2 `app/code`) + Ordo_Automation (standalone) |
 | PHP classes catalogued | 17,331 |
-| `di.xml` plugins / event observers | 291 / 235 |
+| `di.xml` plugins / event observers | 613 / 423 |
 | Real CVEs found (`security_advisory`) | 15 — via live Packagist advisory data, not a static list |
 | PHPStan findings | 24,360 |
 | phpcs violations (project's own ruleset, not a generic default) | 10,828 |
 
-The one worth calling out specifically: **MageWiki found 71 real plugin-conflict
+The one worth calling out specifically: **MageWiki found 160 real plugin-conflict
 findings inside Magento's own core codebase** — e.g. `Magento_CatalogSearch`'s
 `around` plugin on `Catalog\Model\ResourceModel\Product::save` and
 `Magento_Quote`'s `after` plugin on the same method both default to
@@ -347,11 +347,10 @@ findings inside Magento's own core codebase** — e.g. `Magento_CatalogSearch`'s
 isn't a contrived example; it's Magento's shipped core, and anyone can verify
 it by scanning the same checkout.
 
-The hardcoded-secret scanner also earns its keep on real code: 36 findings
-across both repos, every one of them a fake credential literal inside a
-`Test/Unit/*Test.php` file (`CredentialsValidatorTest.php`,
-`AuthObserverTest.php`, ...) — exactly the kind of thing worth a second look
-in a diff, correctly separated from the zero real secrets actually present.
+The hardcoded-secret scanner stays quiet on clean code: one finding on the whole
+of Magento core, a made-up login in a URL inside a test. Passwords and keys in
+the usual shapes (constants, properties, array keys, defaults in `config.xml`)
+are reported.
 
 Ordo_Automation's own real PHPUnit suite (1,514 classes, 3,013 tests) runs
 inside the sandboxed `php-analyzer` sidecar end to end — 0 failures, 96.99%
