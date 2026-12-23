@@ -103,7 +103,7 @@ async function globalSetup() {
     // keys avoid a real, changing GitHub API call the same way the Packagist
     // ones above avoid a real Packagist call. Vendor_QualityChecks declares
     // no magento/* requirement, so only the php-constraint key is ever read.
-    seedPackagistCache("magento-github:latest-release", JSON.stringify({ tag_name: "2.4.8" }));
+    seedPackagistCache("magento-github:latest-stable-release", JSON.stringify({ tag_name: "2.4.8" }));
     seedPackagistCache(
       "magento-github:2.4.8:composer.json",
       JSON.stringify({ require: { php: "~8.1.0||~8.2.0||~8.3.0" }, replace: {} }),
