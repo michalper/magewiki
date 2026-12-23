@@ -1,0 +1,21 @@
+{
+    "_readme": [
+        "Test fixture, written by hand."
+    ],
+    "content-hash": "00000000000000000000000000000000",
+    "packages": [
+        {
+            "name": "acme-corp/module-shapes.v2",
+            "version": "1.0.0",
+            "type": "magento2-module"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {},
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {},
+    "platform-dev": {}
+}

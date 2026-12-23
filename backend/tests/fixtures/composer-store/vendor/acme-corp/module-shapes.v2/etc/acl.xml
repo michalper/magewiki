@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config>
+    <acl>
+        <resources>
+            <resource id="Magento_Backend::admin">
+                <resource id="Acme_Shapes::things" title="Shapes" sortOrder="50"/>
+            </resource>
+        </resources>
+    </acl>
+</config>

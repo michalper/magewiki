@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<schema>
+    <table name="acme_shapes" resource="default" engine="innodb" comment="Shapes">
+        <column xsi:type="int" name="id" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" nullable="false" identity="true"/>
+    </table>
+</schema>

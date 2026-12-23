@@ -380,6 +380,7 @@ async def find_by_event(session: AsyncSession, event_name: str) -> dict[str, Any
                 "observer_name": observer.observer_name,
                 "observer_class": observer.observer_class,
                 "disabled": observer.disabled,
+                "area": observer.area,
             }
             for observer, module_name in rows
         ],
@@ -665,17 +666,17 @@ async def find_by_class(session: AsyncSession, identifier: str) -> dict[str, Any
         ],
         "defined_in_truncated": defined_in_truncated,
         "overridden_by": [
-            {"module_id": p.module_id, "module_name": m, "for_type": p.for_type, "preference_type": p.preference_type}
+            {"module_id": p.module_id, "module_name": m, "for_type": p.for_type, "preference_type": p.preference_type, "area": p.area}
             for p, m in overridden_by
         ],
         "overridden_by_truncated": overridden_by_truncated,
         "plugins_targeting_it": [
-            {"module_id": p.module_id, "module_name": m, "plugin_class": p.plugin_class, "plugin_name": p.plugin_name}
+            {"module_id": p.module_id, "module_name": m, "plugin_class": p.plugin_class, "plugin_name": p.plugin_name, "area": p.area}
             for p, m in plugins_targeting_it
         ],
         "plugins_targeting_it_truncated": plugins_targeting_it_truncated,
         "is_a_plugin_for": [
-            {"module_id": p.module_id, "module_name": m, "intercepted_type": p.intercepted_type, "plugin_name": p.plugin_name}
+            {"module_id": p.module_id, "module_name": m, "intercepted_type": p.intercepted_type, "plugin_name": p.plugin_name, "area": p.area}
             for p, m in is_a_plugin_for
         ],
         "is_a_plugin_for_truncated": is_a_plugin_for_truncated,

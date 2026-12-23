@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<config>
+    <preference for="Acme\Shapes\Api\ThingInterface" type="Acme\Shapes\Model\Thing_graphql"/>
+    <virtualType name="Acme\Shapes\Virtual_graphql" type="Acme\Shapes\Model\Thing"/>
+    <type name="Magento\Catalog\Model\Product">
+        <plugin name="acme_graphql" type="Acme\Shapes\Plugin\Plugin_graphql"/>
+    </type>
+</config>

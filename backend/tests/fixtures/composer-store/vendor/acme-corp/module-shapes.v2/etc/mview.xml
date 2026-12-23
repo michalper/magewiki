@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<config>
+    <view id="acme_shapes" class="Acme\Shapes\Model\Indexer\Shapes" group="indexer">
+        <subscriptions>
+            <table name="acme_shapes" entity_column="id"/>
+        </subscriptions>
+    </view>
+</config>

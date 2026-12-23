@@ -268,6 +268,9 @@ class DiPreference(Base):
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     for_type: Mapped[str] = mapped_column(Text)
     preference_type: Mapped[str] = mapped_column(Text)
+    # "global" (etc/di.xml) or the area whose own file declares it, e.g.
+    # "frontend" (etc/frontend/di.xml). Same on the three tables below.
+    area: Mapped[str] = mapped_column(Text, server_default="global")
 
     module: Mapped[Module] = relationship(back_populates="di_preferences")
 
@@ -282,6 +285,7 @@ class DiPlugin(Base):
     plugin_class: Mapped[str] = mapped_column(Text, index=True)
     sort_order: Mapped[int | None] = mapped_column(Integer)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    area: Mapped[str] = mapped_column(Text, server_default="global")
 
     module: Mapped[Module] = relationship(back_populates="di_plugins")
 
@@ -293,6 +297,7 @@ class DiVirtualType(Base):
     module_id: Mapped[int] = mapped_column(ForeignKey("modules.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(Text, index=True)
     virtual_type: Mapped[str] = mapped_column(Text)
+    area: Mapped[str] = mapped_column(Text, server_default="global")
 
     module: Mapped[Module] = relationship(back_populates="di_virtual_types")
 
@@ -306,6 +311,7 @@ class EventObserver(Base):
     observer_name: Mapped[str] = mapped_column(Text)
     observer_class: Mapped[str] = mapped_column(Text, index=True)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    area: Mapped[str] = mapped_column(Text, server_default="global")
 
     module: Mapped[Module] = relationship(back_populates="event_observers")
 

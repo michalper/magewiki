@@ -155,6 +155,7 @@ class PhpClassSummary(BaseModel):
 class DiPreferenceSummary(BaseModel):
     for_type: str
     preference_type: str
+    area: str = "global"
 
 
 class DiPluginSummary(BaseModel):
@@ -163,11 +164,13 @@ class DiPluginSummary(BaseModel):
     plugin_class: str
     sort_order: int | None
     disabled: bool
+    area: str = "global"
 
 
 class DiVirtualTypeSummary(BaseModel):
     name: str
     virtual_type: str
+    area: str = "global"
 
 
 class EventObserverSummary(BaseModel):
@@ -175,6 +178,7 @@ class EventObserverSummary(BaseModel):
     observer_name: str
     observer_class: str
     disabled: bool
+    area: str = "global"
 
 
 class GraphQlFieldSummary(BaseModel):

@@ -3,14 +3,29 @@ from pathlib import Path
 from app.scanner.dto import DiPluginEntry, DiPreferenceEntry, DiVirtualTypeEntry, DiXmlResult
 from app.scanner.xml_parse_utils import parse_xml_root
 
+# The areas Magento loads an etc/<area>/ folder for, on top of etc/ itself.
+CONFIG_AREAS = ("frontend", "adminhtml", "crontab", "webapi_rest", "webapi_soap", "graphql")
 
-def parse_di_xml(path: Path) -> DiXmlResult:
+
+def parse_module_di(etc: Path) -> DiXmlResult:
+    """etc/di.xml plus every area's own di.xml, which holds about half of the
+    plugins in Magento's core modules."""
+    result = parse_di_xml(etc / "di.xml")
+    for area in CONFIG_AREAS:
+        in_area = parse_di_xml(etc / area / "di.xml", area)
+        result.preferences += in_area.preferences
+        result.plugins += in_area.plugins
+        result.virtual_types += in_area.virtual_types
+    return result
+
+
+def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
     root = parse_xml_root(path)
     if root is None:
         return DiXmlResult()
 
     preferences = [
-        DiPreferenceEntry(for_type=for_type, preference_type=preference_type)
+        DiPreferenceEntry(for_type=for_type, preference_type=preference_type, area=area)
         for el in root.findall("preference")
         if (for_type := el.get("for")) and (preference_type := el.get("type"))
     ]
@@ -21,7 +36,7 @@ def parse_di_xml(path: Path) -> DiXmlResult:
     # previously invisible: only <preference>/<plugin> were parsed from this
     # same file.
     virtual_types = [
-        DiVirtualTypeEntry(name=name, virtual_type=virtual_type)
+        DiVirtualTypeEntry(name=name, virtual_type=virtual_type, area=area)
         for el in root.findall("virtualType")
         if (name := el.get("name")) and (virtual_type := el.get("type"))
     ]
@@ -44,6 +59,7 @@ def parse_di_xml(path: Path) -> DiXmlResult:
                     plugin_class=plugin_class,
                     sort_order=int(sort_order_raw) if sort_order_raw else None,
                     disabled=plugin_el.get("disabled") == "true",
+                    area=area,
                 )
             )
 

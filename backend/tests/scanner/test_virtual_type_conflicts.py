@@ -46,3 +46,14 @@ def test_flags_a_real_cross_module_virtual_type_conflict():
         assert "Vendor\\Shared\\VirtualFoo" in finding.message
         assert "Vendor_A -> Vendor\\A\\Model\\Foo" in finding.message
         assert "Vendor_B -> Vendor\\B\\Model\\Foo" in finding.message
+
+
+def test_only_declarations_for_the_same_area_conflict():
+    global_one = VirtualTypeRow(1, "Vendor_A", "V", "A")
+    frontend_one = VirtualTypeRow(2, "Vendor_B", "V", "B", "frontend")
+    # An area's own declaration is meant to replace the global one.
+    assert detect_virtual_type_conflicts([global_one, frontend_one]) == []
+
+    findings = detect_virtual_type_conflicts([frontend_one, VirtualTypeRow(3, "Vendor_C", "V", "C", "frontend")])
+    assert [module_id for module_id, _ in findings] == [2, 3]
+    assert "di.xml (frontend area)" in findings[0][1].message

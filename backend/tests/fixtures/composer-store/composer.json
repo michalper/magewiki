@@ -1,0 +1,8 @@
+{
+    "name": "acme-corp/store",
+    "description": "Fixture: a store laid out the way Composer installs one",
+    "type": "project",
+    "require": {
+        "acme-corp/module-shapes.v2": "1.0.0"
+    }
+}

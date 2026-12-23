@@ -10,6 +10,7 @@ class PreferenceRow:
     module_name: str
     for_type: str
     preference_type: str
+    area: str = "global"
 
 
 def detect_preference_conflicts(preferences: list[PreferenceRow]) -> list[tuple[int, QualityFinding]]:
@@ -29,14 +30,17 @@ def detect_preference_conflicts(preferences: list[PreferenceRow]) -> list[tuple[
     db_schema_conflicts.py: only a genuine disagreement (different
     preference_type for the same for_type) is flagged, never a same-author
     restatement of the identical preference.
+
+    Compared within one area only: a declaration in etc/<area>/ replacing the
+    global one is how Magento means areas to be used, not a conflict.
     """
-    groups: dict[str, list[PreferenceRow]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[PreferenceRow]] = defaultdict(list)
     for p in preferences:
-        groups[p.for_type].append(p)
+        groups[(p.area, p.for_type)].append(p)
 
     findings: list[tuple[int, QualityFinding]] = []
 
-    for for_type, group in groups.items():
+    for (area, for_type), group in groups.items():
         module_ids = {p.module_id for p in group}
         if len(module_ids) < 2:
             continue  # same-author overlap -- not a cross-module conflict
@@ -45,9 +49,10 @@ def detect_preference_conflicts(preferences: list[PreferenceRow]) -> list[tuple[
         if len(distinct_types) < 2:
             continue  # every module agrees on the same implementation -- not a conflict
 
+        di_file = "di.xml" if area == "global" else f"di.xml ({area} area)"
         who = ", ".join(sorted({f"{p.module_name} -> {p.preference_type}" for p in group}))
         message = (
-            f"Multiple modules declare a di.xml `<preference for=\"{for_type}\">`: {who} — "
+            f"Multiple modules declare a {di_file} `<preference for=\"{for_type}\">`: {who} — "
             "Magento resolves each interface to exactly one preference by module-sequence order; "
             "one module's implementation silently wins and the other's is never actually used."
         )
