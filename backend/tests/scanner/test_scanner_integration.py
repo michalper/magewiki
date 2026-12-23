@@ -969,3 +969,25 @@ async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
 
     names = sorted((await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all())
     assert names == ["Vendor_Extra", "Vendor_Module"]
+
+
+@pytest.mark.asyncio
+async def test_a_rescan_of_an_unchanged_module_finds_a_secret_in_its_default_settings(tmp_path: Path, db_session):
+    """config.xml isn't hashed, so adding one leaves the module "unchanged"."""
+    module_dir = tmp_path / "app" / "code" / "Acme" / "Pay"
+    (module_dir / "etc").mkdir(parents=True)
+    (module_dir / "etc" / "module.xml").write_text('<config><module name="Acme_Pay"/></config>')
+    await scan_repository(str(tmp_path), db_session)
+    (module_dir / "etc" / "config.xml").write_text(
+        "<config><default><pay><api><api_key>k3yMadeUpForThisTest42</api_key></api></pay></default></config>"
+    )
+
+    await scan_repository(str(tmp_path), db_session)
+
+    module = await db_session.scalar(select(Module).where(Module.repo_root == str(tmp_path.resolve())))
+    findings = await db_session.scalars(
+        select(ModuleQualityFinding.file_path).where(
+            ModuleQualityFinding.module_id == module.id, ModuleQualityFinding.check_type == "hardcoded_secret"
+        )
+    )
+    assert findings.all() == ["etc/config.xml"]
