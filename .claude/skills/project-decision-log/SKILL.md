@@ -5228,5 +5228,13 @@ parser expected and not the shape Magento writes.
 - **`repo_root` is added to chat tool results in the agent loop**, not in each
   tool, and only when several stores are scanned.
 - **An unknown store fails the PR gate** (404 from the API).
-- **Left for later on purpose:** PHP enums, `src/`-layout packages without
-  composer data, conflicts that involve disabled modules.
+- **Conflict checks skip modules disabled in `config.php`**, except
+  `composer_conflict` and `undeclared_dependency`: a disabled module's package
+  is still installed. An unknown status counts as enabled.
+- **A module in a subfolder of `vendor/<vendor>/<package>/` uses the package's
+  `composer.json`** when it has none. Several modules can then share one
+  `composer_name`, so it isn't unique within a store.
+- **Embedding cache rows are written in hash order**, because they stay locked
+  until the job commits and modules can share texts.
+- **PHP syntax trees are walked without recursion**; generated code nests deeper
+  than Python's recursion limit.
