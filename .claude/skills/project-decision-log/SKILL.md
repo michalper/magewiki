@@ -1067,6 +1067,8 @@ documented to exclude prereleases, but at verification time it resolved to `2.4.
 newest tag as a GitHub "prerelease" even though its own stability flag says alpha. Not treated as
 a bug to fix now (this is exactly what "the latest tagged release in the public repo" means today);
 worth revisiting with an explicit stable-tag filter if it turns out to matter in practice.
+**Revisited 2026-12-23:** it did matter (blocking findings against an alpha), so the release is now
+the highest version among the tags named `X.Y.Z` or `X.Y.Z-pN`.
 
 **Phase 14 built, plus two extra categories (recorded 2026-11-07):** done in full
 (`webapi.xml`, `crontab.xml`, `db_schema.xml`, `system.xml`), plus two more structural

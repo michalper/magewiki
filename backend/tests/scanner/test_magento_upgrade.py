@@ -111,7 +111,7 @@ async def test_magento_github_fails_open_on_http_error(db_session, monkeypatch):
 
     from app.scanner.magento_github import resolve_latest_release
 
-    await db_session.execute(delete(PackagistCache).where(PackagistCache.cache_key == "magento-github:latest-release"))
+    await db_session.execute(delete(PackagistCache).where(PackagistCache.cache_key == "magento-github:latest-stable-release"))
 
     class _RaisingClient:
         def __init__(self, *a, **k):

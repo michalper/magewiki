@@ -102,7 +102,7 @@ async def test_conflict_store_fixture_triggers_every_fleet_wide_check(db_session
     # Vendor_QualityChecks declares no magento/* requirement, so only the
     # php-constraint half of check_magento_upgrade_readiness ever reads
     # this -- "replace" can stay empty.
-    await set_cached(db_session, "magento-github:latest-release", {"tag_name": "2.4.8"})
+    await set_cached(db_session, "magento-github:latest-stable-release", {"tag_name": "2.4.8"})
     await set_cached(
         db_session,
         "magento-github:2.4.8:composer.json",

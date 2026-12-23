@@ -9,6 +9,7 @@ composer.json/composer.lock at every release tag with no authentication
 needed, which is enough to answer "what does release X require." See
 CLAUDE.md's Phase 13 decision note.
 """
+import re
 from typing import Any
 
 import httpx
@@ -18,7 +19,10 @@ from app.config import settings
 from app.scanner.packagist_cache import get_cached, set_cached
 
 _HEADERS = {"User-Agent": "magewiki-ai (https://github.com/michalper/magewiki)"}
-_RELEASES_LATEST_URL = "https://api.github.com/repos/magento/magento2/releases/latest"
+# Not /releases/latest: Magento doesn't mark its alphas and betas as pre-releases on
+# GitHub, so that returned 2.4.10-alpha1 while 2.4.9 was the newest stable release.
+_RELEASES_URL = "https://api.github.com/repos/magento/magento2/releases?per_page=100"
+_STABLE_TAG_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-p(\d+))?")
 _RAW_FILE_URL_TEMPLATE = "https://raw.githubusercontent.com/magento/magento2/{tag}/{filename}"
 
 
@@ -37,23 +41,25 @@ def _headers() -> dict[str, str]:
 
 
 async def resolve_latest_release(session: AsyncSession) -> str | None:
-    """The tag_name of the latest stable (non-prerelease, non-draft) release."""
-    cache_key = "magento-github:latest-release"
+    """The tag_name of the highest stable release (2.4.9, 2.4.8-p5, never an alpha
+    or beta). By version, not by date: patches for older lines come out later."""
+    cache_key = "magento-github:latest-stable-release"
     cached = await get_cached(session, cache_key)
     if cached is not None:
         return cached.get("tag_name")
 
     try:
         async with httpx.AsyncClient(timeout=10.0, headers=_headers()) as client:
-            response = await client.get(_RELEASES_LATEST_URL)
+            response = await client.get(_RELEASES_URL)
             response.raise_for_status()
-            data: dict[str, Any] = response.json()
+            releases: list[dict[str, Any]] = response.json()
     except httpx.HTTPError:
         return None
 
-    tag_name: str | None = data.get("tag_name")
-    if not tag_name:
+    stable = [match for release in releases if (match := _STABLE_TAG_RE.fullmatch(release.get("tag_name", "")))]
+    if not stable:
         return None
+    tag_name = max(stable, key=lambda match: [int(part or 0) for part in match.groups()]).group()
 
     await set_cached(session, cache_key, {"tag_name": tag_name})
     return tag_name

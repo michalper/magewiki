@@ -12,19 +12,19 @@ from app.scanner.magento_github import (
 
 
 class _FakeResponse:
-    def __init__(self, json_data: dict, status_code: int = 200):
+    def __init__(self, json_data: dict | list, status_code: int = 200):
         self._json = json_data
         self.status_code = status_code
 
     def raise_for_status(self) -> None:
         pass
 
-    def json(self) -> dict:
+    def json(self) -> dict | list:
         return self._json
 
 
 class _FakeAsyncClient:
-    def __init__(self, responses: dict[str, dict | int], *args, **kwargs):
+    def __init__(self, responses: dict[str, dict | list | int], *args, **kwargs):
         # Maps a URL substring to either a JSON body (200) or an int status code.
         self._responses = responses
         self.calls: list[str] = []
@@ -49,7 +49,7 @@ class _FakeAsyncClient:
         raise AssertionError(f"unexpected URL: {url}")
 
 
-def _capturing_client_factory(responses: dict[str, dict | int]) -> tuple[object, list[_FakeAsyncClient]]:
+def _capturing_client_factory(responses: dict[str, dict | list | int]) -> tuple[object, list[_FakeAsyncClient]]:
     """A monkeypatch target for app.scanner.magento_github.httpx.AsyncClient
     that forwards the real constructor kwargs (headers, timeout) into the
     fake client instead of discarding them, and records every instance
@@ -72,19 +72,29 @@ async def _clear_cache(session, *cache_keys: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_latest_release_returns_none_without_a_tag_name(db_session, monkeypatch):
-    await _clear_cache(db_session, "magento-github:latest-release")
+async def test_resolve_latest_release_returns_none_without_a_stable_release(db_session, monkeypatch):
+    await _clear_cache(db_session, "magento-github:latest-stable-release")
     monkeypatch.setattr(
-        "app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient({"releases/latest": {}})
+        "app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient({"/releases": [{"tag_name": "2.4.10-alpha1"}, {}]})
     )
 
     assert await resolve_latest_release(db_session) is None
 
 
 @pytest.mark.asyncio
+async def test_resolve_latest_release_takes_the_highest_stable_version(db_session, monkeypatch):
+    await _clear_cache(db_session, "magento-github:latest-stable-release")
+    tags = ["2.4.11-alpha1", "2.4.8-p12", "2.4.10", "2.4.10-p2", "2.4.10-beta3", "2.4.9-p11"]
+    client = _FakeAsyncClient({"/releases": [{"tag_name": tag} for tag in tags]})
+    monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: client)
+
+    assert await resolve_latest_release(db_session) == "2.4.10-p2"
+
+
+@pytest.mark.asyncio
 async def test_resolve_latest_release_caches_the_tag(db_session, monkeypatch):
-    await _clear_cache(db_session, "magento-github:latest-release")
-    client = _FakeAsyncClient({"releases/latest": {"tag_name": "2.4.8"}})
+    await _clear_cache(db_session, "magento-github:latest-stable-release")
+    client = _FakeAsyncClient({"/releases": [{"tag_name": "2.4.8"}]})
     monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: client)
 
     first = await resolve_latest_release(db_session)
@@ -201,9 +211,9 @@ async def test_fetch_raw_json_returns_none_on_an_http_error(db_session, monkeypa
 
 @pytest.mark.asyncio
 async def test_resolve_latest_release_sends_no_authorization_header_by_default(db_session, monkeypatch):
-    await _clear_cache(db_session, "magento-github:latest-release")
+    await _clear_cache(db_session, "magento-github:latest-stable-release")
     monkeypatch.setattr(settings, "github_token", "")
-    factory, created = _capturing_client_factory({"releases/latest": {"tag_name": "2.4.8"}})
+    factory, created = _capturing_client_factory({"/releases": [{"tag_name": "2.4.8"}]})
     monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", factory)
 
     await resolve_latest_release(db_session)
@@ -213,9 +223,9 @@ async def test_resolve_latest_release_sends_no_authorization_header_by_default(d
 
 @pytest.mark.asyncio
 async def test_resolve_latest_release_sends_a_bearer_token_when_configured(db_session, monkeypatch):
-    await _clear_cache(db_session, "magento-github:latest-release")
+    await _clear_cache(db_session, "magento-github:latest-stable-release")
     monkeypatch.setattr(settings, "github_token", "ghp_test_token_123")
-    factory, created = _capturing_client_factory({"releases/latest": {"tag_name": "2.4.8"}})
+    factory, created = _capturing_client_factory({"/releases": [{"tag_name": "2.4.8"}]})
     monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", factory)
 
     await resolve_latest_release(db_session)
