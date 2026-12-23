@@ -184,19 +184,17 @@ async def check_php_static_analysis(
             # place the policy is guaranteed correct regardless of any one
             # tool's own exclude-flag quirks. PHPUnit mock/stub code is a
             # different quality concern than the production code these
-            # checks are meant to flag. Checked by path *segment*, not
-            # substring, since phpstan/phpmd/phpcs/rector report an absolute
-            # path ("/.../Test/Unit/Foo.php") while phpmetrics' class-keyed
-            # findings resolve to this module's own already-relative
-            # PhpClassEntry.file_path ("Test/Unit/Foo.php", no leading "/") —
-            # a plain "/Test/" substring check would miss the latter shape.
-            if resolved_file and "Test" in Path(resolved_file).parts:
+            # checks are meant to flag. Only the module's own top-level Test/
+            # counts: a store or folder called "Test" further up the path used
+            # to hide every finding, which looked like clean code.
+            relative_file = _relativize(resolved_file, module_root) if resolved_file else None
+            if relative_file and Path(relative_file).parts[0] == "Test":
                 continue
             findings.append(
                 QualityFinding(
                     check_type=check_type,
                     severity="warning",
-                    file_path=_relativize(resolved_file, module_root) if resolved_file else None,
+                    file_path=relative_file,
                     line=item.get("line"),
                     message=item.get("message", ""),
                 )
