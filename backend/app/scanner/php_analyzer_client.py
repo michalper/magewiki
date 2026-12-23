@@ -190,6 +190,11 @@ async def check_php_static_analysis(
             relative_file = _relativize(resolved_file, module_root) if resolved_file else None
             if relative_file and Path(relative_file).parts[0] == "Test":
                 continue
+            # Hidden folders are tooling, e.g. a full copy of the module in
+            # .claude/worktrees. The rest of the scan skips them too
+            # (discovery.py), but PHPMD and phpcs don't.
+            if relative_file and any(part.startswith(".") for part in Path(relative_file).parts):
+                continue
             findings.append(
                 QualityFinding(
                     check_type=check_type,

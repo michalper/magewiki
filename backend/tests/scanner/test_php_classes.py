@@ -317,3 +317,16 @@ def test_an_expression_nested_deeper_than_pythons_recursion_limit_is_parsed():
     entries = parse_php_source(source.encode(), "Foo.php")
 
     assert [(e.fqcn, [m.name for m in e.methods]) for e in entries] == [("A\\Foo", ["bar"]), ("A\\Baz", [])]
+
+
+def test_an_enum_is_cataloged_with_its_interface_and_methods():
+    source = (
+        b"<?php\nnamespace Acme\\Shop\\Model;\n"
+        b"enum Status: string implements HasLabel\n{\n    case Open = 'open';\n"
+        b"    public function label(): string { return 'x'; }\n}\n"
+    )
+    [entry] = parse_php_source(source, "Model/Status.php")
+
+    assert (entry.fqcn, entry.kind) == ("Acme\\Shop\\Model\\Status", "enum")
+    assert entry.implements == ["HasLabel"]
+    assert [m.name for m in entry.methods] == ["label"]

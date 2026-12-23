@@ -406,6 +406,23 @@ async def test_scan_repository_preserves_phpmetrics_findings_on_a_no_op_rescan(
 
 
 @pytest.mark.asyncio
+async def test_a_scan_says_when_packagist_gave_no_answer(demo_store_path: Path, db_session, monkeypatch):
+    """Nothing known about a package is not the same as no vulnerabilities."""
+
+    async def fake_check(session, requirements, unreachable):
+        unreachable.update({"acme/a", "acme/b", "acme/c", "acme/d"})
+        return []
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_security_advisories", fake_check)
+    monkeypatch.setattr("app.scanner.orchestrator.check_abandoned_outdated", fake_check)
+
+    result = await scan_repository(str(demo_store_path.resolve()), db_session)
+
+    [warning] = [w for w in result.warnings if "Packagist" in w]
+    assert "no answer for 4 package(s): acme/a, acme/b, acme/c, ..." in warning
+
+
+@pytest.mark.asyncio
 async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
     demo_store_path: Path, db_session, monkeypatch
 ):
@@ -465,6 +482,41 @@ async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
         )
     )
     assert messages == {"first run", "third run"}
+
+
+@pytest.mark.asyncio
+async def test_an_outage_after_a_change_keeps_the_last_known_php_findings(tmp_path: Path, db_session, monkeypatch):
+    """Dropping them would look like the module got better."""
+    module_dir = tmp_path / "app" / "code" / "Acme" / "Pay"
+    (module_dir / "etc").mkdir(parents=True)
+    (module_dir / "etc" / "module.xml").write_text('<config><module name="Acme_Pay"/></config>')
+
+    def _finding(message: str) -> QualityFinding:
+        return QualityFinding(
+            check_type="phpstan_error", severity="warning", file_path=None, line=None, message=message
+        )
+
+    answers = [([_finding("old")], []), ([], ["phpstan"]), ([_finding("new")], [])]
+
+    async def fake_php_static(*args):
+        return answers.pop(0)
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+
+    seen = []
+    for version in range(3):
+        (module_dir / "Foo.php").write_text(f"<?php class Foo{version} {{}}")
+        await scan_repository(str(tmp_path), db_session)
+        messages = await db_session.scalars(
+            select(ModuleQualityFinding.message)
+            .join(Module, Module.id == ModuleQualityFinding.module_id)
+            .where(
+                Module.repo_root == str(tmp_path.resolve()), ModuleQualityFinding.check_type == "phpstan_error"
+            )
+        )
+        seen.append(messages.all())
+
+    assert seen == [["old"], ["old"], ["new"]]
 
 
 @pytest.mark.asyncio

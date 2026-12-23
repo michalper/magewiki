@@ -208,6 +208,7 @@ class ModuleScanOutcome:
     module_current_hash: str | None = None
     pending_file_count: int = 0
     php_checks_not_run: list[str] = field(default_factory=list)
+    packages_not_checked: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -756,6 +757,13 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
         result.warnings.append(
             f"PHP checks ({', '.join(tools)}) gave no result for {len(unchecked)} module(s): {names}. "
             "Their findings are incomplete; the next scan tries again."
+        )
+
+    if packages := sorted(set().union(*(m.packages_not_checked for m in result.modules))):
+        result.warnings.append(
+            f"Packagist gave no answer for {len(packages)} package(s): {', '.join(packages[:3])}"
+            f"{', ...' if len(packages) > 3 else ''}. Known vulnerabilities in them may be missing; "
+            "the next scan tries again."
         )
 
     result.tasks_enqueued = tasks_enqueued
@@ -1360,7 +1368,15 @@ async def _persist_module(
                 )
             )
         else:
-            await session.execute(delete(ModuleQualityFinding).where(ModuleQualityFinding.module_id == module.id))
+            # The PHP tools' findings are replaced below, tool by tool, once each
+            # has answered: dropping them during an outage would show up as an
+            # improvement in the stats, the history and the digest.
+            await session.execute(
+                delete(ModuleQualityFinding).where(
+                    ModuleQualityFinding.module_id == module.id,
+                    ModuleQualityFinding.check_type.notin_(PHP_TOOL_CHECK_TYPES.values()),
+                )
+            )
         await session.execute(
             delete(ComposerPackageRequirement).where(ComposerPackageRequirement.module_id == module.id)
         )
@@ -1605,8 +1621,8 @@ async def _persist_module(
         # each other (unlike check_php_static_analysis below, which never
         # touches `session` and is genuinely independent).
         return [
-            *await check_security_advisories(session, all_requirements),
-            *await check_abandoned_outdated(session, all_requirements),
+            *await check_security_advisories(session, all_requirements, outcome.packages_not_checked),
+            *await check_abandoned_outdated(session, all_requirements, outcome.packages_not_checked),
             *await check_magento_upgrade_readiness(
                 session, pm.composer.php_constraint if pm.composer else None, all_requirements
             ),
@@ -1651,16 +1667,13 @@ async def _persist_module(
         module.phpunit_coverage_percent = phpunit_result.coverage_percent
 
     quality_findings = [*session_findings, *php_findings]
-    if skip_file_hash_dependent_checks:
-        rerun = php_tools - set(php_checks_not_run)
-        if rerun:
-            await session.execute(
-                delete(ModuleQualityFinding).where(
-                    ModuleQualityFinding.module_id == module.id,
-                    ModuleQualityFinding.check_type.in_([PHP_TOOL_CHECK_TYPES[tool] for tool in rerun]),
-                )
-            )
-    else:
+    answered = [PHP_TOOL_CHECK_TYPES[tool] for tool in php_tools - set(php_checks_not_run)]
+    await session.execute(
+        delete(ModuleQualityFinding).where(
+            ModuleQualityFinding.module_id == module.id, ModuleQualityFinding.check_type.in_(answered)
+        )
+    )
+    if not skip_file_hash_dependent_checks:
         quality_findings += [
             *composer_completeness_findings(pm.composer),
             *check_license_risk(

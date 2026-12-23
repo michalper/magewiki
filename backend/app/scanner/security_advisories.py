@@ -39,7 +39,7 @@ def _advisories_for_package(data: dict[str, Any], package_name: str) -> list[dic
 
 
 async def check_security_advisories(
-    session: AsyncSession, requirements: dict[str, str]
+    session: AsyncSession, requirements: dict[str, str], unreachable: set[str] | None = None
 ) -> list[QualityFinding]:
     """Packagist's own public, unauthenticated aggregation of the
     FriendsOfPHP/security-advisories feed — not OSV.dev, not a bespoke CVE
@@ -48,7 +48,9 @@ async def check_security_advisories(
     constraint actually overlaps the advisory's affected-version range, not
     on name match alone.
     """
-    data_by_package = await fetch_many_with_cache(session, list(requirements), _cache_key, _fetch_from_packagist)
+    data_by_package = await fetch_many_with_cache(
+        session, list(requirements), _cache_key, _fetch_from_packagist, unreachable
+    )
 
     findings: list[QualityFinding] = []
     for package_name, declared_constraint in requirements.items():
