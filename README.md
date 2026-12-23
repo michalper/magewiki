@@ -334,12 +334,12 @@ cloning the same repos:
 |---|---|
 | Modules scanned | 223 (magento/magento2 `app/code`) + Ordo_Automation (standalone) |
 | PHP classes catalogued | 17,331 |
-| `di.xml` plugins / event observers (Magento core alone, all areas) | 613 / 423 |
+| `di.xml` plugins / event observers | 613 / 423 |
 | Real CVEs found (`security_advisory`) | 15 — via live Packagist advisory data, not a static list |
 | PHPStan findings | 24,360 |
 | phpcs violations (project's own ruleset, not a generic default) | 10,828 |
 
-The one worth calling out specifically: **MageWiki found 167 real plugin-conflict
+The one worth calling out specifically: **MageWiki found 160 real plugin-conflict
 findings inside Magento's own core codebase** — e.g. `Magento_CatalogSearch`'s
 `around` plugin on `Catalog\Model\ResourceModel\Product::save` and
 `Magento_Quote`'s `after` plugin on the same method both default to
