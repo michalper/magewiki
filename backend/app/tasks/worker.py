@@ -18,7 +18,6 @@ from app.tasks.jobs import (
     weekly_fleet_digest,
 )
 
-
 # arq stops a job after 5 minutes unless told otherwise. A scan with the PHP checks
 # of a full Magento takes far longer: it was cut off with 31 of 223 modules saved.
 # Not unlimited, because arq keeps the jobs of a killed worker locked for as long as
