@@ -1,4 +1,5 @@
 import { throwIfAccessTokenRequired, withAccessToken } from "@/lib/access-token";
+import { responseError } from "@/lib/api";
 
 // T isn't inferred from an argument here; it's the caller's own declared
 // contract for what shape the parsed JSON payload is asserted to be (see the
@@ -51,7 +52,7 @@ export async function streamSse<T extends { event: string }>(
   });
   throwIfAccessTokenRequired(res);
   if (!res.ok || !res.body) {
-    throw new Error(`API responded with ${res.status}`);
+    throw await responseError(res);
   }
 
   const reader = res.body.getReader();
