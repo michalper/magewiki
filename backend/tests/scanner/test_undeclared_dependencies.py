@@ -69,3 +69,10 @@ def test_a_class_defined_in_two_modules_is_ambiguous_and_never_flagged():
         3: ModuleDeclarations("Vendor_Third", None, None, set()),
     }
     assert detect_undeclared_dependencies(classes, modules) == []
+
+
+def test_modules_of_one_composer_package_need_no_declaration():
+    classes = [_cls(1, "P\\A", []), _cls(2, "C\\B", ["P\\A"])]
+    modules = {n: ModuleDeclarations(f"Acme_{n}", "acme/suite", [], set()) for n in (1, 2)}
+
+    assert detect_undeclared_dependencies(classes, modules) == []

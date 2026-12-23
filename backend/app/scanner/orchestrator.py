@@ -252,6 +252,16 @@ class _ParsedModule:
     email_templates: list[EmailTemplateEntry]
 
 
+def _composer_json_of(d: DiscoveredModule) -> Path:
+    """The module's own composer.json, or its package's: a Composer package can keep
+    one or more modules in a subfolder (vendor/smile/elasticsuite/src/module-*)."""
+    own = d.root / "composer.json"
+    parts = d.relative_path.parts
+    if own.is_file() or parts[:1] != ("vendor",) or len(parts) <= 3:
+        return own
+    return d.root.parents[len(parts) - 4] / "composer.json"
+
+
 def _parse_module(d: DiscoveredModule) -> _ParsedModule:
     """Phase A's per-module parsing: module.xml/composer.json/di.xml/etc., all
     synchronous lxml parses and small file reads. Run via asyncio.to_thread by
@@ -260,7 +270,7 @@ def _parse_module(d: DiscoveredModule) -> _ParsedModule:
     reasoning Phase B already applies to its own blocking calls further down.
     """
     module_xml = parse_module_xml(d.root / "etc" / "module.xml")
-    composer = parse_composer_json(d.root / "composer.json")
+    composer = parse_composer_json(_composer_json_of(d))
     di = parse_module_di(d.root / "etc")
     events = parse_module_events(d.root / "etc")
     graphql = parse_graphql_schema(d.root / "etc" / "schema.graphqls")

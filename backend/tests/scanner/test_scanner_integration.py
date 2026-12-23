@@ -1048,3 +1048,22 @@ async def test_a_module_declaring_a_class_twice_is_saved_with_one_of_them(tmp_pa
     )
     assert sorted(rows.tuples().all()) == [("Proxy", "Model/Proxy.php", 4), ("Thing", "Model/Thing.php", 3)]
     assert len([w for w in result.modules[0].warnings if "declared more than once" in w]) == 2
+
+
+@pytest.mark.asyncio
+async def test_modules_in_a_subfolder_of_a_composer_package_get_its_composer_data(tmp_path: Path, db_session):
+    package = tmp_path / "vendor" / "acme" / "suite"
+    for name in ("one", "two"):
+        (package / "src" / name / "etc").mkdir(parents=True)
+        (package / "src" / name / "etc" / "module.xml").write_text(f'<config><module name="Acme_{name}"/></config>')
+    (package / "composer.json").write_text('{"name": "acme/suite", "version": "2.1.0", "license": "MIT"}')
+    (package / "src" / "two" / "composer.json").write_text('{"name": "acme/two", "version": "3.0.0"}')
+
+    await scan_repository(str(tmp_path), db_session)
+
+    rows = await db_session.execute(
+        select(Module.name, Module.composer_name, Module.setup_version)
+        .where(Module.repo_root == str(tmp_path.resolve()))
+        .order_by(Module.name)
+    )
+    assert rows.tuples().all() == [("Acme_one", "acme/suite", "2.1.0"), ("Acme_two", "acme/two", "3.0.0")]
