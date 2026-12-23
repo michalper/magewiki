@@ -5240,3 +5240,13 @@ parser expected and not the shape Magento writes.
   until the job commits and modules can share texts.
 - **PHP syntax trees are walked without recursion**; generated code nests deeper
   than Python's recursion limit.
+
+**Upgrading, and staying up (recorded 2026-12-23):**
+
+- **`make up` builds.** `migrate` runs from its image, while `api` reads the
+  bind-mounted code, so `git pull && make up` without `--build` ran new code on
+  the old schema: `/health` said `stale` and `GET /modules` returned 500. The
+  worker wasn't recreated either and stayed on the old version.
+- **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
+  whole stack recreates every container each time, Redis included, and with it
+  the queued analysis jobs are lost.
