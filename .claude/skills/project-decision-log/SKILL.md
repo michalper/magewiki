@@ -5248,6 +5248,11 @@ on `Magento_Newsletter`, 943 → 173 on `Ordo_Automation`) and real ones were hi
 The stub is still used when there is no Magento next to the module, or when its
 autoloader can't be loaded. Migration 0060 re-checks every module once.
 
+**Services restart by themselves (recorded 2026-12-23):** every long-running
+service in `docker-compose.yml` has `restart: unless-stopped`. arq exits when it
+loses Redis, so a short Redis restart used to end the worker for good while
+`/health` still said ok. `migrate` has no restart policy, it runs once.
+
 **Upgrading, and staying up (recorded 2026-12-23):**
 
 - **`make up` builds.** `migrate` runs from its image, while `api` reads the
