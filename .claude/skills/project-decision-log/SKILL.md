@@ -5260,3 +5260,10 @@ loses Redis, so a short Redis restart used to end the worker for good while
 job for the longest timeout of any job. With the 4-hour scan timeout, all jobs of a
 killed worker waited 4 hours and `resume-stuck` re-queued them without effect. The
 worker now locks a job for 5 minutes and renews the lock while the job runs.
+
+**Class names lose their leading backslash when read (recorded 2026-12-24):**
+`di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.
+Stored as written, the name matched neither `php_classes` nor other modules, so
+removal impact, the dependency graph, cleanup candidates and conflicts missed the
+relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
+class names use `class_attribute()`. Existing rows are corrected by the next scan.
