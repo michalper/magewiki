@@ -217,8 +217,8 @@ async def test_webhook_scan_queues_every_store_in_a_folder(tmp_path):
 
     assert response.json() == {"status": "enqueued"}
     assert sorted(job.args[0] for job in await pool.queued_jobs()) == [
-        str(tmp_path.resolve() / "store-a"),
-        str(tmp_path.resolve() / "store-b"),
+        str(tmp_path / "store-a"),
+        str(tmp_path / "store-b"),
     ]
 
 

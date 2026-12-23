@@ -56,7 +56,7 @@ async def webhook_scan(request: Request) -> WebhookScanResponse:
     _validate_scan_path(path)
 
     # Like POST /scan, a folder of several stores means every store in it.
-    roots = [str(root) for root in find_store_roots(Path(path).resolve()) if settings.is_within_scan_roots(str(root))]
+    roots = [str(root) for root in find_store_roots(Path(path)) if settings.is_within_scan_roots(str(root))]
     if not roots:
         raise HTTPException(status_code=400, detail=f"no Magento store or module found in {path}")
 
