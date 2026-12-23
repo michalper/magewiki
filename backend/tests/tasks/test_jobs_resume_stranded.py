@@ -42,9 +42,11 @@ async def make_module(db_session):
     await db_session.commit()
 
 
-async def _queued_ids() -> set[str]:
+async def _queued_ids(*modules: Module) -> set[str]:
+    """Only these modules' jobs: other tests leave unfinished modules behind."""
     pool = await get_arq_pool()
-    return {job_id.decode() for job_id in await pool.zrange(default_queue_name, 0, -1)}
+    queued = [job_id.decode() for job_id in await pool.zrange(default_queue_name, 0, -1)]
+    return {job_id for job_id in queued if job_id.split(":")[1] in {str(m.id) for m in modules}}
 
 
 def _budget(monkeypatch, *, exceeded: bool) -> None:
@@ -57,37 +59,37 @@ def _budget(monkeypatch, *, exceeded: bool) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["pending", "analyzing", "embedding"])
 async def test_a_module_whose_jobs_are_gone_is_continued(make_module, state):
-    _module, job_id = await make_module(state)
+    module, job_id = await make_module(state)
 
     await resume_stranded_modules({})
 
-    assert await _queued_ids() == {job_id}
+    assert await _queued_ids(module) == {job_id}
 
 
 @pytest.mark.asyncio
 async def test_a_module_with_a_job_left_and_finished_or_failed_ones_are_left_alone(db_session, make_module):
     waiting, job_id = await make_module("pending")
-    await make_module("up_to_date")
-    await make_module("failed")  # nightly_scan_all retries these, a limited number of times
+    finished, _ = await make_module("up_to_date")
+    failed, _ = await make_module("failed")  # nightly_scan_all retries these, a limited number of times
     pool = await get_arq_pool()
     await pool.set(job_key_prefix + job_id, b"queued")
     await pool.set(f"{job_key_prefix}some-other-job", b"queued")
 
     await resume_stranded_modules({})
 
-    assert await _queued_ids() == set()
+    assert await _queued_ids(waiting, finished, failed) == set()
     assert await db_session.scalar(select(Module.state).where(Module.id == waiting.id)) == "pending"
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("exceeded", [True, False])
 async def test_paused_modules_continue_once_there_is_budget_again(make_module, monkeypatch, exceeded):
-    _module, job_id = await make_module("paused_budget")
+    module, job_id = await make_module("paused_budget")
     _budget(monkeypatch, exceeded=exceeded)
 
     await resume_stranded_modules({})
 
-    assert await _queued_ids() == (set() if exceeded else {job_id})
+    assert await _queued_ids(module) == (set() if exceeded else {job_id})
 
 
 @pytest.mark.asyncio
