@@ -104,3 +104,12 @@ def test_scan_hardcoded_secrets_reports_only_branded_keys_in_tests():
     source = f"<?php\n$password = '{_VALUE}';\n$key = 'AKIAABCDEFGHIJKLMNOP';\n"
     findings = scan_hardcoded_secrets({"Test/Unit/FooTest.php": source.encode()})
     assert [f.line for f in findings] == [3]
+
+
+def test_scan_hardcoded_secrets_counts_a_branded_key_in_a_variable_once():
+    key = "sk_live_" + "a1b2c3d4" * 3  # made up, split so secret scanners skip it
+    source = f"<?php\n$api_key = '{key}';\n$password = 'hunter2hunter2';\n"
+
+    findings = scan_hardcoded_secrets({"Config.php": source.encode()})
+
+    assert [(f.line, f.message.split(":")[0]) for f in findings] == [(2, "Stripe live key"), (3, "hardcoded password")]
