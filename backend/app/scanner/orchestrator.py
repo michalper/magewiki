@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import ColumnElement, delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -806,6 +806,14 @@ async def _remove_modules_gone_from_disk(
     await session.commit()
 
 
+def _loaded_by(root: Path) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    """The store's modules that Magento loads, for the cross-module checks: a
+    module switched off in app/etc/config.php can't clash with anything. Unknown
+    (no config.php, or the module isn't listed there) counts as loaded.
+    """
+    return Module.repo_root == str(root), Module.enabled.isnot(False)
+
+
 async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path) -> None:
     plugin_rows = (
         await session.execute(
@@ -820,7 +828,7 @@ async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path
                 DiPlugin.area,
             )
             .join(Module, Module.id == DiPlugin.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     plugins = [PluginRow(*row) for row in plugin_rows]
@@ -830,7 +838,7 @@ async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path
             select(PhpClass.fqcn, PhpClassMethod.name)
             .join(PhpClassMethod, PhpClassMethod.class_id == PhpClass.id)
             .join(Module, Module.id == PhpClass.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     class_methods: dict[str, set[str]] = defaultdict(set)
@@ -872,7 +880,7 @@ async def _detect_and_persist_webapi_route_conflicts(session: AsyncSession, root
                 WebapiRoute.service_method,
             )
             .join(Module, Module.id == WebapiRoute.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     routes = [WebapiRouteRow(*row) for row in route_rows]
@@ -915,7 +923,7 @@ async def _detect_and_persist_acl_resource_conflicts(session: AsyncSession, root
         await session.execute(
             select(AclResource.module_id, Module.name, AclResource.resource_id, AclResource.title)
             .join(Module, Module.id == AclResource.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     resources = [AclResourceRow(*row) for row in resource_rows]
@@ -928,7 +936,7 @@ async def _detect_and_persist_indexer_conflicts(session: AsyncSession, root: Pat
         await session.execute(
             select(ModuleIndexer.module_id, Module.name, ModuleIndexer.indexer_id, ModuleIndexer.class_name)
             .join(Module, Module.id == ModuleIndexer.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     indexers = [IndexerRow(*row) for row in indexer_rows]
@@ -941,7 +949,7 @@ async def _detect_and_persist_mview_conflicts(session: AsyncSession, root: Path)
         await session.execute(
             select(ModuleMview.module_id, Module.name, ModuleMview.view_id, ModuleMview.class_name)
             .join(Module, Module.id == ModuleMview.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     mviews = [MviewRow(*row) for row in mview_rows]
@@ -956,7 +964,7 @@ async def _fetch_route_rows(session: AsyncSession, root: Path) -> list[RouteRow]
                 ModuleRoute.module_id, Module.name, ModuleRoute.area, ModuleRoute.route_id, ModuleRoute.front_name
             )
             .join(Module, Module.id == ModuleRoute.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     return [RouteRow(*row) for row in route_rows]
@@ -986,7 +994,7 @@ async def _detect_and_persist_db_schema_conflicts(session: AsyncSession, root: P
                 DbColumn.nullable,
             )
             .join(Module, Module.id == DbColumn.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     columns = [DbColumnRow(*row) for row in column_rows]
@@ -1000,7 +1008,7 @@ async def _detect_and_persist_circular_dependencies(session: AsyncSession, root:
         await session.execute(
             select(ModuleDependency.module_id, Module.name, ModuleDependency.depends_on_name)
             .join(Module, Module.id == ModuleDependency.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     deps = [ModuleDependencyRow(*row) for row in dependency_rows]
@@ -1020,7 +1028,7 @@ async def _detect_and_persist_preference_conflicts(session: AsyncSession, root: 
                 DiPreference.area,
             )
             .join(Module, Module.id == DiPreference.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     preferences = [PreferenceRow(*row) for row in preference_rows]
@@ -1040,7 +1048,7 @@ async def _detect_and_persist_virtual_type_conflicts(session: AsyncSession, root
                 DiVirtualType.area,
             )
             .join(Module, Module.id == DiVirtualType.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     virtual_types = [VirtualTypeRow(*row) for row in virtual_type_rows]
@@ -1054,7 +1062,7 @@ async def _detect_and_persist_widget_id_conflicts(session: AsyncSession, root: P
         await session.execute(
             select(ModuleWidget.module_id, Module.name, ModuleWidget.widget_id)
             .join(Module, Module.id == ModuleWidget.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     widgets = [WidgetRow(*row) for row in widget_rows]
@@ -1080,7 +1088,7 @@ async def _detect_and_persist_layout_conflicts(session: AsyncSession, root: Path
                 ModuleLayoutOp.line,
             )
             .join(Module, Module.id == ModuleLayoutOp.module_id)
-            .where(Module.repo_root == str(root), ModuleLayoutOp.op.in_(("reference", "remove", "move")))
+            .where(*_loaded_by(root), ModuleLayoutOp.op.in_(("reference", "remove", "move")))
         )
     ).all()
     rows = [LayoutOpRow(*row) for row in layout_rows]
@@ -1103,7 +1111,7 @@ async def _detect_and_persist_extension_attribute_conflicts(session: AsyncSessio
                 ModuleExtensionAttribute.line,
             )
             .join(Module, Module.id == ModuleExtensionAttribute.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     rows = [ExtensionAttributeRow(*row) for row in attribute_rows]
@@ -1157,7 +1165,7 @@ async def _detect_and_persist_menu_item_id_conflicts(session: AsyncSession, root
         await session.execute(
             select(ModuleMenuItem.module_id, Module.name, ModuleMenuItem.menu_item_id)
             .join(Module, Module.id == ModuleMenuItem.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     menu_items = [MenuItemRow(*row) for row in menu_item_rows]
@@ -1171,7 +1179,7 @@ async def _detect_and_persist_cache_type_conflicts(session: AsyncSession, root: 
         await session.execute(
             select(ModuleCacheType.module_id, Module.name, ModuleCacheType.cache_type_id, ModuleCacheType.instance)
             .join(Module, Module.id == ModuleCacheType.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     cache_types = [CacheTypeRow(*row) for row in cache_type_rows]
@@ -1185,7 +1193,7 @@ async def _detect_and_persist_email_template_id_conflicts(session: AsyncSession,
         await session.execute(
             select(ModuleEmailTemplate.module_id, Module.name, ModuleEmailTemplate.template_id)
             .join(Module, Module.id == ModuleEmailTemplate.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     email_templates = [EmailTemplateRow(*row) for row in email_template_rows]
@@ -1199,7 +1207,7 @@ async def _detect_and_persist_cron_job_conflicts(session: AsyncSession, root: Pa
         await session.execute(
             select(CronJob.module_id, Module.name, CronJob.job_name, CronJob.instance_class, CronJob.method)
             .join(Module, Module.id == CronJob.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     jobs = [CronJobRow(*row) for row in job_rows]
@@ -1220,7 +1228,7 @@ async def _detect_and_persist_graphql_field_conflicts(session: AsyncSession, roo
                 GraphQlField.resolver_class,
             )
             .join(Module, Module.id == GraphQlField.module_id)
-            .where(Module.repo_root == str(root))
+            .where(*_loaded_by(root))
         )
     ).all()
     fields = [GraphQlFieldRow(*row) for row in field_rows]
