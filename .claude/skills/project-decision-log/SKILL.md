@@ -5136,3 +5136,34 @@ genuinely new/fixable items.
   chain), and `.clusterfuzzlite/build.sh`'s `pip3 install .` (local package, no external hash to
   pin). Left untouched, per existing documented stance: `Branch-Protection`, `Maintained`,
   `Code-Review` — repo-settings/solo-maintainer-repo facts, not fixable by a commit.
+
+**Runtime bug hunt: modules stuck in "analyzing", and conflict-check noise
+(recorded 2026-12-23):** found by running the app against a fake LLM with
+artificial delays, not by reading code or by the existing tests.
+
+- **Three separate ways a module got stuck in `analyzing` for good.**
+  (1) `analyze_file` always wrote `state="analyzing"`, replacing a sibling
+  file's `failed`/`paused_budget`, which is what the nightly retry and
+  `resume-budget` select on. That state is now kept while files are
+  outstanding. (2) The arq job id had no module hash, so after a change the
+  files still queued were deduplicated against jobs that then exited as stale.
+  (3) A rescan deleted and re-inserted every `file_hashes` row from a snapshot,
+  undoing `analyzed` flags set meanwhile, and `pending_file_count` was
+  decremented rather than counted. Unchanged rows are now left alone and the
+  count is taken from `file_hashes` under a lock on the module row.
+  `python -m app.cli resume-stuck` frees modules stranded before this.
+- **Lock order in the pipeline: module row first, then `file_hashes`**, in both
+  the scan and `analyze_file`; the opposite order can deadlock.
+- **A shared id is not a conflict by itself.** acl/indexer/mview/route checks
+  reported about 250 findings on a clean Magento core, because repeating
+  another module's id is how a module extends it. They now need a differing
+  title, class, frontName or route id. Verified: 0 on core (224 modules).
+  Supersedes the Phase 19, 20 and 22 "the id is the whole signal" rationale for
+  these checks; widget and menu are unchanged.
+- **One module name, two directories in a store:** the copy in Composer's
+  `installed.json` wins, else the first path; the other is skipped with a scan
+  warning. Before, both were re-analyzed on every scan.
+- **A standalone module's `Module.path` is `"."`, never `""`.** The PR gate's
+  lookup, and its test, assumed `""`, so the gate always passed for such repos.
+- **Left alone on purpose:** 500 instead of 404/422 for hand-made requests (an id
+  above int32, a NUL byte in a search, a signed webhook with an array body).
