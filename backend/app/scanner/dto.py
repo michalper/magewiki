@@ -278,7 +278,7 @@ class PhpClassEntry:
     fqcn: str
     namespace: str | None
     class_name: str
-    kind: str  # "class" | "interface" | "trait"
+    kind: str  # "class" | "interface" | "trait" | "enum"
     extends: list[str]
     implements: list[str]
     file_path: str  # relative to the module root

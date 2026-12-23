@@ -8,11 +8,12 @@ from app.scanner.discovery import walk_module_source_files
 from app.scanner.dto import PhpClassEntry, PhpMethodEntry
 from app.scanner.php_parser import find_all, node_text, parse_php
 
-_DECLARATION_TYPES = {"class_declaration", "interface_declaration", "trait_declaration"}
+_DECLARATION_TYPES = {"class_declaration", "interface_declaration", "trait_declaration", "enum_declaration"}
 _KIND_BY_NODE_TYPE = {
     "class_declaration": "class",
     "interface_declaration": "interface",
     "trait_declaration": "trait",
+    "enum_declaration": "enum",
 }
 
 
