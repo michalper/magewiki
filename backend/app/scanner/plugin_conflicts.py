@@ -21,6 +21,7 @@ class PluginRow:
     plugin_class: str
     sort_order: int | None
     disabled: bool
+    area: str = "global"
 
 
 @dataclass
@@ -31,6 +32,7 @@ class _HookEntry:
     plugin_class: str
     kind: str  # "before" | "after" | "around"
     sort_order: int | None
+    area: str
 
 
 def _target_method(hook_method_name: str) -> str | None:
@@ -79,7 +81,10 @@ def detect_plugin_conflicts(
             class_to_intercepted_types[p.plugin_class].add(p.intercepted_type)
     ambiguous_classes = {cls for cls, types in class_to_intercepted_types.items() if len(types) > 1}
 
-    groups: dict[tuple[str, str], list[_HookEntry]] = defaultdict(list)
+    # In an area, Magento runs the global plugins together with the area's own.
+    # So every area with plugins of its own is a scope of its own, holding both.
+    own_areas = {p.area for p in plugins if p.area != "global"}
+    groups: dict[tuple[str, str, str], list[_HookEntry]] = defaultdict(list)
 
     for p in plugins:
         if p.disabled:
@@ -94,27 +99,35 @@ def detect_plugin_conflicts(
             target = _target_method(method_name)
             if kind is None or target is None:
                 continue
-            groups[(p.intercepted_type, target.lower())].append(
-                _HookEntry(
-                    module_id=p.module_id,
-                    module_name=p.module_name,
-                    plugin_name=p.plugin_name,
-                    plugin_class=p.plugin_class,
-                    kind=kind,
-                    sort_order=p.sort_order,
-                )
+            hook = _HookEntry(
+                module_id=p.module_id,
+                module_name=p.module_name,
+                plugin_name=p.plugin_name,
+                plugin_class=p.plugin_class,
+                kind=kind,
+                sort_order=p.sort_order,
+                area=p.area,
             )
+            for scope in sorted({"global", *own_areas}) if p.area == "global" else [p.area]:
+                groups[(scope, p.intercepted_type, target.lower())].append(hook)
 
-    findings: list[tuple[int, QualityFinding]] = []
+    # message -> (the modules it is about, the areas it holds in). The same
+    # conflict often repeats across areas (webapi_rest and webapi_soap), and a
+    # purely global one shows up in every scope; both are one finding.
+    conflicts: dict[str, tuple[set[int], set[str]]] = {}
 
-    for (intercepted_type, target_method), entries in groups.items():
+    def report(message: str, involved: list[_HookEntry], scope: str) -> None:
+        module_ids, areas = conflicts.setdefault(message, (set(), set()))
+        module_ids.update(e.module_id for e in involved)
+        areas.add(scope if any(e.area != "global" for e in involved) else "global")
+
+    for (scope, intercepted_type, target_method), entries in groups.items():
         module_ids = {e.module_id for e in entries}
         if len(module_ids) < 2:
             continue  # same-author overlap -- not a cross-module conflict
 
         arounds = [e for e in entries if e.kind == "around"]
         around_module_ids = {e.module_id for e in arounds}
-        messages: list[str] = []
 
         # Real bug caught verifying against a 751-module production store: the
         # group-level module_ids check above only guarantees the *group* spans
@@ -126,10 +139,12 @@ def detect_plugin_conflicts(
         has_arounds_conflict = len(arounds) >= 2 and len(around_module_ids) >= 2
         if has_arounds_conflict:
             who = ", ".join(f"{e.plugin_class} ({e.module_name})" for e in arounds)
-            messages.append(
+            report(
                 f"Multiple `around` plugins hook `{intercepted_type}::{target_method}`: "
                 f"{who} — execution order between them is not guaranteed and one may "
-                f"silently suppress another's behavior."
+                f"silently suppress another's behavior.",
+                arounds,
+                scope,
             )
 
         # The sortOrder-collision check runs independently of the arounds check
@@ -152,16 +167,25 @@ def detect_plugin_conflicts(
                 + ("" if e.sort_order is not None else ", sortOrder unset -> defaults to 0")
                 for e in colliding
             )
-            messages.append(
+            report(
                 f"Plugins from different modules hook `{intercepted_type}::{target_method}` "
                 f"with the same effective sortOrder ({effective_sort_order}): {who} — their "
-                f"relative execution order is ambiguous."
+                f"relative execution order is ambiguous.",
+                colliding,
+                scope,
             )
 
-        findings.extend(
-            (module_id, QualityFinding(check_type="plugin_conflict", severity="warning", file_path=None, line=None, message=message))
-            for message in messages
-            for module_id in module_ids
+    return [
+        (
+            module_id,
+            QualityFinding(
+                check_type="plugin_conflict",
+                severity="warning",
+                file_path=None,
+                line=None,
+                message=message if "global" in areas else f"{message} (area: {', '.join(sorted(areas))})",
+            ),
         )
-
-    return findings
+        for message, (module_ids, areas) in conflicts.items()
+        for module_id in sorted(module_ids)
+    ]

@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<config>
+    <type name="acme_shapes" translate="label,description" instance="Acme\Shapes\Model\Cache\Type">
+        <label>Shapes</label>
+        <description>Shapes</description>
+    </type>
+</config>

@@ -260,7 +260,8 @@ export interface paths {
          *     is by longest-prefix against Module.path (not a FK -- a diff only gives
          *     file paths), so "module-foo" never swallows "module-foo-extra"; a
          *     Module.path of "." (a single-module repo whose root is the module root)
-         *     matches everything but loses to any more specific module.
+         *     matches everything but loses to any more specific module. An unknown
+         *     `repo_root` is a 404: an empty answer would read as "nothing wrong".
          */
         get: operations["list_findings_by_path_modules_findings_by_path_get"];
         put?: never;
@@ -604,6 +605,11 @@ export interface components {
             sort_order: number | null;
             /** Disabled */
             disabled: boolean;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** DiPreferenceSummary */
         DiPreferenceSummary: {
@@ -611,6 +617,11 @@ export interface components {
             for_type: string;
             /** Preference Type */
             preference_type: string;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** DiVirtualTypeSummary */
         DiVirtualTypeSummary: {
@@ -618,6 +629,11 @@ export interface components {
             name: string;
             /** Virtual Type */
             virtual_type: string;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /**
          * DuplicateModulePairEntry
@@ -652,6 +668,11 @@ export interface components {
             observer_class: string;
             /** Disabled */
             disabled: boolean;
+            /**
+             * Area
+             * @default global
+             */
+            area: string;
         };
         /** ExtensionAttributeSummary */
         ExtensionAttributeSummary: {
@@ -1429,6 +1450,8 @@ export interface components {
             module_id: number;
             /** Name */
             name: string;
+            /** Repo Root */
+            repo_root: string;
             /** Composer Name */
             composer_name: string | null;
             /** Similarity */

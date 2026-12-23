@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config>
+    <extension_attributes for="Magento\Sales\Api\Data\OrderInterface">
+        <attribute code="acme_shape" type="string"/>
+    </extension_attributes>
+</config>

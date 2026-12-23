@@ -1,0 +1,7 @@
+{
+    "name": "acme-corp/module-shapes.v2",
+    "description": "Fixture: config files in every shape Magento's own modules use",
+    "type": "magento2-module",
+    "version": "1.0.0",
+    "license": "MIT"
+}

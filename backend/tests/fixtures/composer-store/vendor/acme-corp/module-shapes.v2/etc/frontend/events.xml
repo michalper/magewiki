@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<config>
+    <event name="controller_action_predispatch">
+        <observer name="acme_frontend" instance="Acme\Shapes\Observer\Observer_frontend"/>
+    </event>
+</config>

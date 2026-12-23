@@ -21,6 +21,9 @@ class FleetDigest:
     new_modules: list[tuple[int, str]] = field(default_factory=list)
     changed_modules: list[FleetDigestModuleChange] = field(default_factory=list)
     total_delta: int = 0
+    # module_id -> repo_root, filled only when several stores are scanned: the
+    # same module name can then stand for two different modules.
+    stores: dict[int, str] = field(default_factory=dict)
 
 
 async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> FleetDigest:
@@ -45,6 +48,7 @@ async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> Fle
             select(
                 ModuleHistorySnapshot.module_id,
                 Module.name,
+                Module.repo_root,
                 ModuleHistorySnapshot.scanned_at,
                 ModuleHistorySnapshot.finding_counts,
             )
@@ -54,14 +58,16 @@ async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> Fle
     ).all()
 
     names: dict[int, str] = {}
+    stores: dict[int, str] = {}
     latest_before: dict[int, int] = {}
     latest_overall: dict[int, int] = {}
     seen_ever: set[int] = set()
     first_seen_in_window: set[int] = set()
     touched: set[int] = set()
 
-    for module_id, module_name, scanned_at, finding_counts in rows:
+    for module_id, module_name, repo_root, scanned_at, finding_counts in rows:
         names[module_id] = module_name
+        stores[module_id] = repo_root
         total = sum(finding_counts.values())
 
         if module_id not in seen_ever and scanned_at >= window_start:
@@ -101,4 +107,5 @@ async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> Fle
         new_modules=new_modules,
         changed_modules=changed_modules,
         total_delta=total_delta,
+        stores=stores if len(set(stores.values())) > 1 else {},
     )

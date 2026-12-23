@@ -18,7 +18,7 @@ async function fetchSimilarModules(id: string): Promise<SimilarModuleEntry[]> {
 // analyzed/embedded yet" and "no other module is similar enough") -- the
 // backend endpoint itself doesn't distinguish them (both legitimately mean
 // "nothing to show"), so the UI doesn't pretend to either.
-export function SimilarModulesCard({ moduleId }: { moduleId: string }) {
+export function SimilarModulesCard({ moduleId, repoRoot }: { moduleId: string; repoRoot: string }) {
   const similarQuery = useQuery({
     queryKey: ["module-similar", moduleId],
     queryFn: () => fetchSimilarModules(moduleId),
@@ -44,6 +44,9 @@ export function SimilarModulesCard({ moduleId }: { moduleId: string }) {
                 className="text-primary hover:underline truncate"
               >
                 {entry.name}
+                {entry.repo_root !== repoRoot && (
+                  <span className="text-muted-foreground"> in {entry.repo_root}</span>
+                )}
               </Link>
               <span className="text-muted-foreground whitespace-nowrap">
                 {Math.round(entry.similarity * 100)}% similar

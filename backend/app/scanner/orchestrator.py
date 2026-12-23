@@ -59,7 +59,7 @@ from app.scanner.crontab_xml import parse_crontab_xml
 from app.scanner.db_schema_conflicts import DbColumnRow, detect_db_schema_conflicts
 from app.scanner.db_schema_xml import parse_db_schema_xml
 from app.scanner.deprecated_scanner import scan_deprecated_annotations
-from app.scanner.di_xml import parse_di_xml
+from app.scanner.di_xml import parse_module_di
 from app.scanner.discovery import find_modules, is_safe_to_read, read_module_source_files
 from app.scanner.dto import (
     AclResourceEntry,
@@ -94,7 +94,7 @@ from app.scanner.email_template_conflicts import (
     detect_email_template_id_conflicts,
 )
 from app.scanner.email_templates_xml import parse_email_templates_xml
-from app.scanner.events_xml import parse_events_xml
+from app.scanner.events_xml import parse_module_events
 from app.scanner.extension_attribute_conflicts import (
     ExtensionAttributeRow,
     detect_extension_attribute_type_conflicts,
@@ -259,8 +259,8 @@ def _parse_module(d: DiscoveredModule) -> _ParsedModule:
     """
     module_xml = parse_module_xml(d.root / "etc" / "module.xml")
     composer = parse_composer_json(d.root / "composer.json")
-    di = parse_di_xml(d.root / "etc" / "di.xml")
-    events = parse_events_xml(d.root / "etc" / "events.xml")
+    di = parse_module_di(d.root / "etc")
+    events = parse_module_events(d.root / "etc")
     graphql = parse_graphql_schema(d.root / "etc" / "schema.graphqls")
     cron_jobs = parse_crontab_xml(d.root / "etc" / "crontab.xml")
     webapi_routes = parse_webapi_xml(d.root / "etc" / "webapi.xml")
@@ -807,6 +807,7 @@ async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path
                 DiPlugin.plugin_class,
                 DiPlugin.sort_order,
                 DiPlugin.disabled,
+                DiPlugin.area,
             )
             .join(Module, Module.id == DiPlugin.module_id)
             .where(Module.repo_root == str(root))
@@ -1001,7 +1002,13 @@ async def _detect_and_persist_circular_dependencies(session: AsyncSession, root:
 async def _detect_and_persist_preference_conflicts(session: AsyncSession, root: Path) -> None:
     preference_rows = (
         await session.execute(
-            select(DiPreference.module_id, Module.name, DiPreference.for_type, DiPreference.preference_type)
+            select(
+                DiPreference.module_id,
+                Module.name,
+                DiPreference.for_type,
+                DiPreference.preference_type,
+                DiPreference.area,
+            )
             .join(Module, Module.id == DiPreference.module_id)
             .where(Module.repo_root == str(root))
         )
@@ -1015,7 +1022,13 @@ async def _detect_and_persist_preference_conflicts(session: AsyncSession, root: 
 async def _detect_and_persist_virtual_type_conflicts(session: AsyncSession, root: Path) -> None:
     virtual_type_rows = (
         await session.execute(
-            select(DiVirtualType.module_id, Module.name, DiVirtualType.name, DiVirtualType.virtual_type)
+            select(
+                DiVirtualType.module_id,
+                Module.name,
+                DiVirtualType.name,
+                DiVirtualType.virtual_type,
+                DiVirtualType.area,
+            )
             .join(Module, Module.id == DiVirtualType.module_id)
             .where(Module.repo_root == str(root))
         )

@@ -849,3 +849,45 @@ async def test_run_agent_does_not_nudge_after_a_tool_that_reports_no_sources_unt
 
     await db_session.execute(delete(Module).where(Module.id.in_([module_a.id, module_b.id])))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_tool_result_names_the_store_of_each_module_once_there_are_several(db_session):
+    """The same module name in two stores is two different modules."""
+    suffix = uuid.uuid4().hex[:8]
+    module_a = await _make_module(db_session, f"{suffix}a")
+    module_b = await _make_module(db_session, f"{suffix}b")
+    module_b.repo_root = f"/tmp/other-store-{suffix}"
+    await db_session.commit()
+
+    result = {
+        "results": [{"module_id": module_a.id}, {"module_id": -1}],
+        "pairs": [{"module_a_id": module_a.id, "module_b_id": module_b.id}],
+    }
+    await loop_module._name_stores(db_session, result)
+
+    assert result == {
+        "results": [{"module_id": module_a.id, "repo_root": module_a.repo_root}, {"module_id": -1}],
+        "pairs": [
+            {
+                "module_a_id": module_a.id,
+                "module_a_repo_root": module_a.repo_root,
+                "module_b_id": module_b.id,
+                "module_b_repo_root": module_b.repo_root,
+            }
+        ],
+    }
+
+    await db_session.execute(delete(Module).where(Module.id.in_([module_a.id, module_b.id])))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_tool_result_stays_as_it_is_with_a_single_store():
+    class _OneStore:
+        async def scalar(self, _query):
+            return 1
+
+    result = {"results": [{"module_id": 1}]}
+    await loop_module._name_stores(_OneStore(), result)
+    assert result == {"results": [{"module_id": 1}]}

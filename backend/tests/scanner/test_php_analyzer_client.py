@@ -473,3 +473,21 @@ async def test_check_php_unit_tests_fails_open_on_an_empty_200_body(tmp_path, mo
     assert result.executed is False
     assert findings == []
     assert result.not_run is True
+
+
+@pytest.mark.asyncio
+async def test_a_folder_called_test_above_the_module_does_not_hide_its_findings(tmp_path, monkeypatch):
+    module_root = tmp_path / "Test" / "store" / "Vendor" / "Module"
+    findings_by_tool = {
+        "phpstan": [
+            {"file": str(module_root / path), "line": 1, "message": path}
+            for path in ("Model/Foo.php", "Model/Test/Bar.php", "Test/Unit/FooTest.php")
+        ]
+    }
+    monkeypatch.setattr(
+        "app.scanner.php_analyzer_client.httpx.AsyncClient", lambda *a, **k: _FakeAsyncClient(findings_by_tool)
+    )
+
+    findings, _ = await check_php_static_analysis(module_root, module_root, only_tools=["phpstan"])
+
+    assert [f.file_path for f in findings] == ["Model/Foo.php", "Model/Test/Bar.php"]

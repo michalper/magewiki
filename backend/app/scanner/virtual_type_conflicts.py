@@ -10,6 +10,7 @@ class VirtualTypeRow:
     module_name: str
     name: str
     virtual_type: str
+    area: str = "global"
 
 
 def detect_virtual_type_conflicts(virtual_types: list[VirtualTypeRow]) -> list[tuple[int, QualityFinding]]:
@@ -23,14 +24,17 @@ def detect_virtual_type_conflicts(virtual_types: list[VirtualTypeRow]) -> list[t
     -- is a real conflict. Magento's DI compiler resolves a virtualType name to
     exactly one backing type; a second, disagreeing declaration has one silently
     win and the other module's own declaration is never actually used.
+
+    Compared within one area only: a declaration in etc/<area>/ replacing the
+    global one is how Magento means areas to be used, not a conflict.
     """
-    groups: dict[str, list[VirtualTypeRow]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[VirtualTypeRow]] = defaultdict(list)
     for v in virtual_types:
-        groups[v.name].append(v)
+        groups[(v.area, v.name)].append(v)
 
     findings: list[tuple[int, QualityFinding]] = []
 
-    for name, group in groups.items():
+    for (area, name), group in groups.items():
         module_ids = {v.module_id for v in group}
         if len(module_ids) < 2:
             continue  # same-author overlap -- not a cross-module conflict
@@ -39,9 +43,10 @@ def detect_virtual_type_conflicts(virtual_types: list[VirtualTypeRow]) -> list[t
         if len(distinct_types) < 2:
             continue  # every module agrees on the same backing type -- not a conflict
 
+        di_file = "di.xml" if area == "global" else f"di.xml ({area} area)"
         who = ", ".join(sorted({f"{v.module_name} -> {v.virtual_type}" for v in group}))
         message = (
-            f'Multiple modules declare a di.xml `<virtualType name="{name}">` with a different backing '
+            f'Multiple modules declare a {di_file} `<virtualType name="{name}">` with a different backing '
             f"type: {who} — Magento resolves each virtualType name to exactly one backing type by "
             "module-sequence order; one module's declaration silently wins and the other's is never "
             "actually used."

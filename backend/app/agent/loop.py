@@ -1,11 +1,12 @@
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
 import litellm
+from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.prompt import FINAL_ANSWER_INSTRUCTION, build_system_prompt
@@ -13,7 +14,7 @@ from app.agent.tools import TOOL_FUNCTIONS, TOOL_SCHEMAS
 from app.analyzer.budget import is_budget_exceeded
 from app.analyzer.pricing import compute_cost_usd, resolve_llm_cost
 from app.analyzer.prompts import CHAT_PROMPT_VERSION
-from app.models import AnalysisCache
+from app.models import AnalysisCache, Module
 from app.observability import LLM_CALL_COST_USD, LLM_CALLS_TOTAL
 from app.runtime_config import resolve_llm_config
 
@@ -60,6 +61,35 @@ async def _persist_chat_cost(
         )
     )
     await session.commit()
+
+
+def _module_entries(value: Any) -> Iterator[tuple[dict[str, Any], str, int]]:
+    """Every dict in a tool result that names a module: (dict, key prefix, id).
+    The prefix is "" for `module_id`, "module_a_"/"module_b_" for a pair."""
+    if isinstance(value, dict):
+        for prefix, key in (("", "module_id"), ("module_a_", "module_a_id"), ("module_b_", "module_b_id")):
+            if isinstance(value.get(key), int):
+                yield value, prefix, value[key]
+        for child in value.values():
+            yield from _module_entries(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _module_entries(child)
+
+
+async def _name_stores(session: AsyncSession, result: dict[str, Any]) -> None:
+    """Adds each module's `repo_root` to a tool result once more than one store
+    is scanned: the same module name can then mean two different modules. Done
+    here, for every tool at once, so that a new tool can't forget it."""
+    entries = list(_module_entries(result))
+    if not entries or (await session.scalar(select(func.count(distinct(Module.repo_root)))) or 0) < 2:
+        return
+    ids = {module_id for _entry, _prefix, module_id in entries}
+    rows = await session.execute(select(Module.id, Module.repo_root).where(Module.id.in_(ids)))
+    stores = dict(rows.tuples().all())
+    for entry, prefix, module_id in entries:
+        if module_id in stores:
+            entry[f"{prefix}repo_root"] = stores[module_id]
 
 
 def _collect_sources(
@@ -282,6 +312,7 @@ async def run_agent(
             else:
                 try:
                     result = await tool_fn(session, **args)
+                    await _name_stores(session, result)
                 except Exception as exc:  # noqa: BLE001
                     # Surface the failure to the model, don't crash the chat.
                     result = {"error": str(exc)}

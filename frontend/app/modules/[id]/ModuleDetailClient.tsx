@@ -167,6 +167,11 @@ function ReadmeSectionCard({
 
 const COLLAPSE_ITEM_COUNT = 5;
 
+/** " · frontend" for something declared for one area only; nothing for global. */
+function AreaSuffix({ area }: { area: string }) {
+  return area === "global" ? null : <span className="text-muted-foreground"> · {area}</span>;
+}
+
 function PluginsSectionCard({
   plugins,
 }: {
@@ -176,8 +181,8 @@ function PluginsSectionCard({
     <CollapsibleCard title="Plugins" collapsible={plugins.length > COLLAPSE_ITEM_COUNT}>
       <ul className="space-y-3">
         {plugins.map((p) => (
-          <li key={p.plugin_name} className="pb-3 border-b border-border/50 last:border-0 last:pb-0">
-            <div className="font-mono text-xs">{p.plugin_name}</div>
+          <li key={`${p.area}/${p.intercepted_type}/${p.plugin_name}`} className="pb-3 border-b border-border/50 last:border-0 last:pb-0">
+            <div className="font-mono text-xs">{p.plugin_name}<AreaSuffix area={p.area} /></div>
             <div className="text-muted-foreground mt-1">
               intercepts <span className="font-mono text-xs">{p.intercepted_type}</span>
             </div>
@@ -252,8 +257,8 @@ function ObserversSectionCard({
     <CollapsibleCard title="Observers" collapsible={observers.length > COLLAPSE_ITEM_COUNT}>
       <ul className="space-y-3">
         {observers.map((o) => (
-          <li key={o.observer_name} className="pb-3 border-b border-border/50 last:border-0 last:pb-0">
-            <div className="font-mono text-xs">{o.observer_name}</div>
+          <li key={`${o.area}/${o.event_name}/${o.observer_name}`} className="pb-3 border-b border-border/50 last:border-0 last:pb-0">
+            <div className="font-mono text-xs">{o.observer_name}<AreaSuffix area={o.area} /></div>
             <div className="text-muted-foreground mt-1">
               listens for <span className="font-mono text-xs">{o.event_name}</span>
             </div>
@@ -686,7 +691,7 @@ export default function ModuleDetailClient({ id }: { id: string }) {
             </dl>
           </div>
 
-          <SimilarModulesCard moduleId={id} />
+          <SimilarModulesCard moduleId={id} repoRoot={moduleQuery.data.repo_root} />
 
           <div id="readme" className="flex flex-col gap-4 scroll-mt-20">
             {readmeQuery.isLoading && (

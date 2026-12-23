@@ -155,6 +155,7 @@ class PhpClassSummary(BaseModel):
 class DiPreferenceSummary(BaseModel):
     for_type: str
     preference_type: str
+    area: str = "global"
 
 
 class DiPluginSummary(BaseModel):
@@ -163,11 +164,13 @@ class DiPluginSummary(BaseModel):
     plugin_class: str
     sort_order: int | None
     disabled: bool
+    area: str = "global"
 
 
 class DiVirtualTypeSummary(BaseModel):
     name: str
     virtual_type: str
+    area: str = "global"
 
 
 class EventObserverSummary(BaseModel):
@@ -175,6 +178,7 @@ class EventObserverSummary(BaseModel):
     observer_name: str
     observer_class: str
     disabled: bool
+    area: str = "global"
 
 
 class GraphQlFieldSummary(BaseModel):
@@ -963,13 +967,17 @@ async def list_findings_by_path(
     is by longest-prefix against Module.path (not a FK -- a diff only gives
     file paths), so "module-foo" never swallows "module-foo-extra"; a
     Module.path of "." (a single-module repo whose root is the module root)
-    matches everything but loses to any more specific module.
+    matches everything but loses to any more specific module. An unknown
+    `repo_root` is a 404: an empty answer would read as "nothing wrong".
     """
+    repo_root = repo_root.rstrip("/")
     changed_paths = [p.strip() for p in paths.split(",") if p.strip()]
 
     candidates = (
         await session.execute(select(Module.id, Module.name, Module.path).where(Module.repo_root == repo_root))
     ).all()
+    if not candidates:
+        raise HTTPException(status_code=404, detail=f"no scanned store at {repo_root}")
 
     matched_paths_by_module: dict[int, list[str]] = {}
     module_info: dict[int, tuple[str, str]] = {}
@@ -1506,6 +1514,7 @@ class SimilarModuleEntry(BaseModel):
 
     module_id: int
     name: str
+    repo_root: str
     composer_name: str | None
     similarity: float
 
@@ -1531,7 +1540,11 @@ async def get_similar_modules(
     similar = await find_similar_modules(session, module_id, limit=limit)
     return [
         SimilarModuleEntry(
-            module_id=s.module_id, name=s.name, composer_name=s.composer_name, similarity=s.similarity
+            module_id=s.module_id,
+            name=s.name,
+            repo_root=s.repo_root,
+            composer_name=s.composer_name,
+            similarity=s.similarity,
         )
         for s in similar
     ]

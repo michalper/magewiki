@@ -7,6 +7,8 @@ from app.ci import pr_gate
 
 
 class _FakeResponse:
+    status_code = 200
+
     def __init__(self, payload: dict) -> None:
         self._payload = payload
 
@@ -97,7 +99,7 @@ def test_fetch_findings_calls_the_endpoint_and_parses_modules_and_findings(monke
 
 def test_fetch_findings_raises_on_an_http_error(monkeypatch):
     def fake_get(url, params, timeout):
-        raise httpx.HTTPStatusError("boom", request=httpx.Request("GET", url), response=httpx.Response(500))
+        return httpx.Response(500, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(pr_gate.httpx, "get", fake_get)
 
@@ -254,3 +256,44 @@ def test_main_returns_0_when_nothing_blocking_is_touched(monkeypatch, tmp_path):
 
     assert exit_code == 0
     assert "✅" in report_path.read_text()
+
+
+def test_an_unknown_store_fails_the_gate_instead_of_passing_it(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(pr_gate, "changed_files", lambda local_checkout, base_ref: ["app/code/A/B/C.php"])
+    monkeypatch.setattr(
+        pr_gate.httpx, "get", lambda url, **kw: httpx.Response(404, request=httpx.Request("GET", url))
+    )
+    report_path = tmp_path / "report.md"
+    arguments = {
+        "--local-checkout": str(tmp_path),
+        "--base-ref": "origin/main",
+        "--api-url": "http://api",
+        "--magewiki-repo-root": "/typo",
+        "--report": str(report_path),
+    }
+
+    assert pr_gate.main([part for pair in arguments.items() for part in pair]) == 1
+    assert "no scanned store at `/typo`" in report_path.read_text()
+    assert "✅" not in report_path.read_text()
+
+
+def _finding(severity: str, message: str = "m") -> pr_gate.Finding:
+    return pr_gate.Finding(check_type="x", severity=severity, file_path=None, line=None, message=message)
+
+
+def test_render_report_counts_files_outside_any_module_and_shortens_long_lists():
+    module = pr_gate.ModuleFindings(1, "A_B", "p", [], [_finding("warning")] * 500 + [_finding("blocking")] * 30)
+    report = pr_gate.render_report(pr_gate.GateResult(modules=[module], unmatched_paths=["a", "b"]))
+
+    assert "2 changed file(s) are not part of any scanned module" in report
+    assert report.count("\U0001f534") == 30
+    assert report.count("\U0001f7e0") == 20
+    assert "… and 480 more that don't block" in report
+
+
+def test_render_report_never_exceeds_what_github_accepts_as_a_comment():
+    module = pr_gate.ModuleFindings(1, "A_B", "p", [], [_finding("blocking", "long " * 50)] * 500)
+    report = pr_gate.render_report(pr_gate.GateResult(modules=[module], unmatched_paths=[]))
+
+    assert len(report) < 65_536
+    assert "report shortened" in report
