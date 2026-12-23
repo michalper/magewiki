@@ -39,6 +39,7 @@ async def fetch_many_with_cache(
     keys: list[str],
     cache_key: Callable[[str], str],
     fetch_one: Callable[[str], Awaitable[dict[str, Any] | None]],
+    unreachable: set[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Three phases, each session-safe: (1) sequential cache reads — the only
     way to touch one shared AsyncSession from a batch of keys, (2) concurrent
@@ -48,7 +49,9 @@ async def fetch_many_with_cache(
     cached, only a real response is; a fetch_one may turn a 404 into an empty
     response to have it cached). When the fetch fails, an expired cached answer
     is used as is: day-old data beats none, which would drop known CVEs from the
-    results until Packagist is back and then alert about them as new. Shared by every Packagist-backed check
+    results until Packagist is back and then alert about them as new. Without even that, the key is
+    added to `unreachable`: nothing is known about it, which the caller must not
+    present as "no problems". Shared by every Packagist-backed check
     (security advisories, abandoned/outdated) so this caching/concurrency
     shape lives in one place instead of being copy-pasted per check.
     """
@@ -69,5 +72,7 @@ async def fetch_many_with_cache(
                 data_by_key[key] = data
             elif (expired := await session.get(PackagistCache, cache_key(key))) is not None:
                 data_by_key[key] = expired.response_json
+            elif unreachable is not None:
+                unreachable.add(key)
 
     return data_by_key

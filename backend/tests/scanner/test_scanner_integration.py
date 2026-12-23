@@ -969,3 +969,20 @@ async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
 
     names = sorted((await db_session.scalars(select(Module.name).where(Module.repo_root == repo_root))).all())
     assert names == ["Vendor_Extra", "Vendor_Module"]
+
+
+@pytest.mark.asyncio
+async def test_a_scan_says_when_packagist_gave_no_answer(demo_store_path: Path, db_session, monkeypatch):
+    """Nothing known about a package is not the same as no vulnerabilities."""
+
+    async def fake_check(session, requirements, unreachable):
+        unreachable.update({"acme/a", "acme/b", "acme/c", "acme/d"})
+        return []
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_security_advisories", fake_check)
+    monkeypatch.setattr("app.scanner.orchestrator.check_abandoned_outdated", fake_check)
+
+    result = await scan_repository(str(demo_store_path.resolve()), db_session)
+
+    [warning] = [w for w in result.warnings if "Packagist" in w]
+    assert "no answer for 4 package(s): acme/a, acme/b, acme/c, ..." in warning
