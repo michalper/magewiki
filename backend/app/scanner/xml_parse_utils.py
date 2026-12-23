@@ -46,3 +46,12 @@ def parse_xml_root(path: Path) -> etree._Element | None:
         # match the file's actual bytes) when parsing from a file path --
         # found by fuzzing, not by any XML sample written by hand.
         return None
+
+
+def class_attribute(element: etree._Element, name: str) -> str | None:
+    r"""A class name without the leading backslash some modules write it with.
+    \Vendor\Thing and Vendor\Thing are one class to Magento, which drops it as
+    well; kept, it matches neither php_classes nor other modules' declarations.
+    """
+    value = element.get(name)
+    return value.lstrip("\\") if value else None
