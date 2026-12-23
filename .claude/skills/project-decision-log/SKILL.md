@@ -5250,3 +5250,9 @@ parser expected and not the shape Magento writes.
 - **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
+
+**A scan survives leaving the Modules page (recorded 2026-12-24):** the page used
+to abort its scan on unmount, so the store lock wasn't held for nobody. With
+`cacheComponents` Next only hides a visited page and keeps its state, so this
+cancelled the scan of a user who looked at another page and left the button on
+"Scanning..." for good. The stream now runs on; closing the tab still ends it.
