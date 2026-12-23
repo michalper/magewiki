@@ -5274,3 +5274,14 @@ Stored as written, the name matched neither `php_classes` nor other modules, so
 removal impact, the dependency graph, cleanup candidates and conflicts missed the
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
+
+**Modules don't wait forever for a lost job (recorded 2026-12-24):**
+
+- **`resume_stranded_modules` runs at worker start and every 10 minutes.** A module
+  in `pending`/`analyzing`/`embedding` without a job in Redis is continued. The
+  queue isn't persistent, arq drops a job after a day in the queue, and a scan only
+  queues changed files, so nothing else picked such a module up.
+- **`paused_budget` modules continue there too**, once the budget isn't exceeded.
+  `failed` ones stay with the nightly retry, which is limited.
+- **AI jobs time out by themselves, after 30 minutes.** arq's timeout (5 minutes
+  before) cancels a job exactly like a worker shutdown, so no error was recorded.
