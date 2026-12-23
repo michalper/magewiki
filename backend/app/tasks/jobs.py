@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.analyzer.budget import is_budget_exceeded, pause_module_for_budget
@@ -186,10 +186,21 @@ async def analyze_file(
                 await session.commit()
                 return  # stale retry or superseded scan — nothing more to do
 
+            # Another file of this module may have failed or hit the budget while
+            # this one was in flight. Keep that state while files are still
+            # outstanding, or the nightly retry and resume-budget, which select
+            # modules by state, would never pick the module up again.
+            next_state = case(
+                (
+                    Module.state.in_(("failed", "paused_budget")) & (Module.pending_file_count > 1),
+                    Module.state,
+                ),
+                else_="analyzing",
+            )
             decremented = await session.execute(
                 update(Module)
                 .where(Module.id == module_id, Module.current_hash == module_current_hash)
-                .values(pending_file_count=Module.pending_file_count - 1, state="analyzing")
+                .values(pending_file_count=Module.pending_file_count - 1, state=next_state)
                 .returning(Module.pending_file_count)
             )
             row = decremented.first()

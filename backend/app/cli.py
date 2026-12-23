@@ -68,6 +68,21 @@ async def resume_modules(modules: Sequence[Module], session: AsyncSession) -> No
         # Confirmed in production: modules with 0 pending_file_count and 0 actually-
         # unanalyzed files were still stuck in "analyzing" with no module_docs row
         # and no job in the queue, after an earlier resume cycle.
+        doc_exists = not file_hashes and await session.scalar(
+            select(ModuleDocument.id).where(
+                ModuleDocument.module_id == module.id, ModuleDocument.content_hash == module.current_hash
+            )
+        )
+        # Committed before anything is enqueued: a worker can pick a job up and
+        # fail it immediately, and writing the state afterwards would replace
+        # that "failed" with "analyzing", hiding the module from the next retry.
+        await session.execute(
+            update(Module)
+            .where(Module.id == module.id, Module.current_hash == module.current_hash)
+            .values(state="embedding" if doc_exists else "analyzing", pending_file_count=len(file_hashes))
+        )
+        await session.commit()
+
         if file_hashes:
             for fh in file_hashes:
                 job_id = f"analyze:{module.id}:{fh.relative_path}:{fh.content_hash}"
@@ -80,30 +95,14 @@ async def resume_modules(modules: Sequence[Module], session: AsyncSession) -> No
                     _job_id=job_id,
                 )
             print(f"  resumed {module.name}: re-enqueued {len(file_hashes)} file(s)")
-            next_state = "analyzing"
+        elif doc_exists:
+            job_id = f"embed:{module.id}:{module.current_hash}"
+            await pool.enqueue_job("embed_chunks", module.id, module.current_hash, _job_id=job_id)
+            print(f"  resumed {module.name}: re-enqueued embedding")
         else:
-            doc_exists = await session.scalar(
-                select(ModuleDocument.id).where(
-                    ModuleDocument.module_id == module.id, ModuleDocument.content_hash == module.current_hash
-                )
-            )
-            if doc_exists is not None:
-                job_id = f"embed:{module.id}:{module.current_hash}"
-                await pool.enqueue_job("embed_chunks", module.id, module.current_hash, _job_id=job_id)
-                print(f"  resumed {module.name}: re-enqueued embedding")
-                next_state = "embedding"
-            else:
-                job_id = f"synthesize:{module.id}:{module.current_hash}"
-                await pool.enqueue_job("synthesize_module", module.id, module.current_hash, _job_id=job_id)
-                print(f"  resumed {module.name}: re-enqueued synthesis")
-                next_state = "analyzing"
-
-        await session.execute(
-            update(Module)
-            .where(Module.id == module.id, Module.current_hash == module.current_hash)
-            .values(state=next_state, pending_file_count=len(file_hashes))
-        )
-    await session.commit()
+            job_id = f"synthesize:{module.id}:{module.current_hash}"
+            await pool.enqueue_job("synthesize_module", module.id, module.current_hash, _job_id=job_id)
+            print(f"  resumed {module.name}: re-enqueued synthesis")
 
 
 async def _run_resume(repo_root: str | None, state_filter: ColumnElement[bool], empty_message: str) -> int:
