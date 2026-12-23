@@ -1,7 +1,9 @@
-from typing import ClassVar
+import asyncio
+from typing import Any, ClassVar
 
 from arq import cron
 from arq.connections import RedisSettings
+from arq.constants import in_progress_key_prefix
 from arq.cron import CronJob
 from arq.typing import WorkerCoroutine
 from arq.worker import Function, func
@@ -21,9 +23,27 @@ from app.tasks.jobs import (
 
 # arq stops a job after 5 minutes unless told otherwise. A scan with the PHP checks
 # of a full Magento takes far longer: it was cut off with 31 of 223 modules saved.
-# Not unlimited, because arq keeps the jobs of a killed worker locked for as long as
-# the longest timeout.
 SCAN_TIMEOUT_SECONDS = 4 * 60 * 60
+
+# arq locks a running job for as long as the longest timeout of any job, so every
+# job of a killed worker would wait 4 hours. Locked for 5 minutes at a time
+# instead, and renewed while the job runs.
+JOB_LOCK_SECONDS = 5 * 60
+JOB_LOCK_RENEW_SECONDS = 60
+
+
+async def _hold_job_lock(ctx: dict[str, Any]) -> None:
+    while True:
+        await ctx["redis"].expire(in_progress_key_prefix + ctx["job_id"], JOB_LOCK_SECONDS)
+        await asyncio.sleep(JOB_LOCK_RENEW_SECONDS)
+
+
+async def start_job_lock(ctx: dict[str, Any]) -> None:
+    ctx["job_lock"] = asyncio.create_task(_hold_job_lock(ctx))
+
+
+async def stop_job_lock(ctx: dict[str, Any]) -> None:
+    ctx["job_lock"].cancel()
 
 
 class WorkerSettings:
@@ -57,3 +77,5 @@ class WorkerSettings:
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_tries = 5
+    on_job_start = start_job_lock
+    on_job_end = stop_job_lock
