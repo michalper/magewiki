@@ -308,3 +308,16 @@ def test_entry_from_dict_defaults_constructor_dependencies_for_an_old_cache_entr
     data = entry_to_dict(entry)
     del data["constructor_dependencies"]
     assert entry_from_dict(data).constructor_dependencies == []
+
+
+def test_an_enum_is_cataloged_with_its_interface_and_methods():
+    source = (
+        b"<?php\nnamespace Acme\\Shop\\Model;\n"
+        b"enum Status: string implements HasLabel\n{\n    case Open = 'open';\n"
+        b"    public function label(): string { return 'x'; }\n}\n"
+    )
+    [entry] = parse_php_source(source, "Model/Status.php")
+
+    assert (entry.fqcn, entry.kind) == ("Acme\\Shop\\Model\\Status", "enum")
+    assert entry.implements == ["HasLabel"]
+    assert [m.name for m in entry.methods] == ["label"]
