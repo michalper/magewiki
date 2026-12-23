@@ -174,3 +174,35 @@ async def test_analyze_file_noop_on_stale_scan_generation(demo_store_path: Path,
 
     await db_session.refresh(module)
     assert module.pending_file_count == 7  # untouched
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stopped_state", ["failed", "paused_budget"])
+async def test_analyze_file_keeps_a_stopped_state_until_the_last_file_is_done(
+    demo_store_path: Path, db_session, monkeypatch, stopped_state: str
+):
+    """A file finishing after a sibling failed (or hit the budget) must not flip
+    the module back to "analyzing" while files are outstanding: the nightly
+    retry and resume-budget find modules by that state."""
+    module = await scan_demo_store(demo_store_path, db_session)
+
+    async def _never_exceeded(session):
+        return False
+
+    monkeypatch.setattr("app.tasks.jobs.is_budget_exceeded", _never_exceeded)
+    monkeypatch.setattr("app.tasks.jobs.summarize_file", fake_summarize_file())
+
+    await db_session.execute(update(Module).where(Module.id == module.id).values(state=stopped_state))
+    await db_session.commit()
+
+    file_hashes = (await db_session.scalars(select(FileHash).where(FileHash.module_id == module.id))).all()
+    todo = [(fh.relative_path, fh.content_hash) for fh in file_hashes]
+    for relative_path, content_hash in todo[:-1]:
+        await analyze_file(None, module.id, relative_path, content_hash, module.current_hash)
+    await db_session.refresh(module)
+    assert (module.state, module.pending_file_count) == (stopped_state, 1)
+
+    # Nothing is outstanding any more, so the module moves on to synthesis.
+    await analyze_file(None, module.id, *todo[-1], module.current_hash)
+    await db_session.refresh(module)
+    assert (module.state, module.pending_file_count) == ("analyzing", 0)

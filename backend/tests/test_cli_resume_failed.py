@@ -5,10 +5,11 @@ import pytest
 from sqlalchemy import select, update
 
 from app.cli import _run_resume_failed, _run_resume_stuck
+from app.db import async_session_factory
 from app.models import AnalysisCache, FileHash, Module, ModuleDocument
 from app.scanner.orchestrator import scan_repository
 from app.tasks.queue import get_arq_pool
-from tests.conftest import delete_module_if_present
+from tests.conftest import delete_module_if_present, scan_demo_store
 
 
 async def _scan_and_fail(demo_store_path: Path, db_session) -> Module:
@@ -154,3 +155,27 @@ async def test_resume_stuck_reports_when_nothing_is_stuck(db_session):
     )
     await db_session.commit()
     assert await _run_resume_stuck(None) == 0
+
+
+@pytest.mark.asyncio
+async def test_resume_does_not_overwrite_a_failure_that_happens_right_after_enqueueing(
+    demo_store_path: Path, db_session, monkeypatch
+):
+    module = await scan_demo_store(demo_store_path, db_session)
+    await db_session.execute(update(Module).where(Module.id == module.id).values(state="failed"))
+    await db_session.commit()
+
+    class _PoolWhoseJobsFailInstantly:
+        async def enqueue_job(self, *args, **kwargs):
+            async with async_session_factory() as session:
+                await session.execute(update(Module).where(Module.id == module.id).values(state="failed"))
+                await session.commit()
+
+    async def _pool():
+        return _PoolWhoseJobsFailInstantly()
+
+    monkeypatch.setattr("app.cli.get_arq_pool", _pool)
+    await _run_resume_failed(module.repo_root)
+
+    await db_session.refresh(module)
+    assert module.state == "failed"
