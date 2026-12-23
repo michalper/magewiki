@@ -184,10 +184,6 @@ _FILE_HASH_DEPENDENT_CHECK_TYPES = (
     # A module's own Test/Unit/ result is purely a function of its own code,
     # same as every check_php_static_analysis finding above -- same reason.
     "phpunit_failure",
-    # A module's own Controller/Adminhtml classes and their extends/implements/
-    # consts are purely a function of its own PHP files, same reason as
-    # deprecated_annotation above.
-    "missing_acl",
 )
 
 
@@ -1678,7 +1674,7 @@ async def _persist_module(
     secret_sources = dict(php_sources)
     if config_xml.is_file() and is_safe_to_read(config_xml):
         secret_sources["etc/config.xml"] = await asyncio.to_thread(config_xml.read_bytes)
-    quality_findings = [*session_findings, *php_findings, *scan_hardcoded_secrets(secret_sources)]
+    quality_findings = [*session_findings, *php_findings, *scan_hardcoded_secrets(secret_sources), *find_missing_acl(classes)]
     answered = [PHP_TOOL_CHECK_TYPES[tool] for tool in php_tools - set(php_checks_not_run)]
     await session.execute(
         delete(ModuleQualityFinding).where(
@@ -1692,7 +1688,6 @@ async def _persist_module(
                 pm.composer.license if pm.composer else None, settings.license_risk_prefix_tuple
             ),
             *scan_deprecated_annotations(php_sources),
-            *find_missing_acl(classes),
         ]
     for finding in quality_findings:
         session.add(

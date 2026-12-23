@@ -1,7 +1,12 @@
+import re
+
 from app.scanner.dto import PhpClassEntry, QualityFinding
 
 _ADMIN_CONTROLLER_PATH_MARKER = "Controller/Adminhtml/"
 _ADMIN_RESOURCE_CONST = "ADMIN_RESOURCE"
+# Magento\Framework\App\ActionInterface and its Http<Verb>/CsrfAware variants. Magento's
+# ActionFactory refuses any class that isn't one, so nothing else has a URL.
+_ACTION_INTERFACE_RE = re.compile(r"^(Http[A-Z][a-z]+|CsrfAware)?ActionInterface$")
 _MAX_RESOLUTION_HOPS = 20  # generous ceiling against a pathological extends/implements cycle
 
 
@@ -9,8 +14,9 @@ def _resolves_admin_resource(entry: PhpClassEntry, by_name: dict[str, list[PhpCl
     """Whether `entry` (or something it extends/implements, resolved only
     within this module's own class catalog) declares ADMIN_RESOURCE.
 
-    Returns True (found), False (fully resolved in-module, never found -- a
-    concrete, certain gap), or None (the chain reaches a class/interface name
+    Returns True (found, or not an action at all, so there is nothing to
+    protect), False (an action whose chain is fully known and never declares
+    it -- a concrete, certain gap), or None (the chain reaches a class/interface name
     not in this module's own catalog -- e.g. the real
     \\Magento\\Backend\\App\\Action -- or a bare name that two unrelated
     classes in this module both happen to share -- e.g. two different
@@ -20,6 +26,7 @@ def _resolves_admin_resource(entry: PhpClassEntry, by_name: dict[str, list[PhpCl
     seen: set[str] = set()
     queue: list[str] = [entry.class_name]
     hops = 0
+    is_action = False
     while queue:
         hops += 1
         if hops > _MAX_RESOLUTION_HOPS:
@@ -33,6 +40,9 @@ def _resolves_admin_resource(entry: PhpClassEntry, by_name: dict[str, list[PhpCl
             current = entry
         else:
             candidates = by_name.get(name)
+            if not candidates and _ACTION_INTERFACE_RE.match(name.rsplit("\\", 1)[-1]):
+                is_action = True  # Magento's own interface: known not to declare ADMIN_RESOURCE
+                continue
             if not candidates:
                 return None  # a referenced parent/interface isn't in this module -- unresolvable
             if len(candidates) > 1:
@@ -45,7 +55,8 @@ def _resolves_admin_resource(entry: PhpClassEntry, by_name: dict[str, list[PhpCl
         queue.extend(current.extends)
         queue.extend(current.implements)
 
-    return False  # fully resolved in-module, ADMIN_RESOURCE never found anywhere in the chain
+    # Helpers, builders and plugins also live under Controller/Adminhtml; they have no URL.
+    return not is_action
 
 
 def find_missing_acl(classes: list[PhpClassEntry]) -> list[QualityFinding]:
@@ -60,6 +71,8 @@ def find_missing_acl(classes: list[PhpClassEntry]) -> list[QualityFinding]:
     flagged -- a class whose parent lives outside the module (e.g. the real
     base \\Magento\\Backend\\App\\Action) is always skipped, not flagged,
     because it genuinely can't be known either way from this module alone.
+    Only real actions count: something in the chain has to implement one of
+    Magento's action interfaces.
     An abstract class is also skipped outright -- it's never dispatched as
     an admin action directly, only a concrete subclass is, and Magento's own
     base admin-controller classes are commonly abstract with no
