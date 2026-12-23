@@ -268,6 +268,16 @@ async def check_php_unit_tests(
         return TestExecutionResult(executed=False, not_run=True), []
     if not data.get("executed"):
         return TestExecutionResult(executed=False), []
+    if "stopped" in data:
+        # Clears the numbers of the last complete run: they are no longer true.
+        finding = QualityFinding(
+            check_type="phpunit_failure",
+            severity="warning",
+            file_path=None,
+            line=None,
+            message=f"The unit tests gave no result: {data['stopped']}",
+        )
+        return TestExecutionResult(executed=True, tests_run=None, tests_failed=None), [finding]
 
     result = TestExecutionResult(
         executed=True,

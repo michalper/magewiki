@@ -5255,3 +5255,9 @@ loses Redis, so a short Redis restart used to end the worker for good while
 - **Only `web` gets new anonymous volumes** (its `node_modules`). The flag on the
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
+
+**A crashed test suite is a finding (recorded 2026-12-24):** PHPUnit writes its
+report last, so a suite that crashed, exited or ran out of time left none, and that
+was read as "no tests", with the last green numbers kept. It is now a
+`phpunit_failure` with the reason, and the old numbers are cleared. The sidecar
+also drops the tools' stderr: unread, it blocked a tool after 64 KB.

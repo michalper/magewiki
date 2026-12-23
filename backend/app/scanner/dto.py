@@ -238,13 +238,14 @@ class TestExecutionResult:
     executed=False means there was nothing to run (no real vendor/bin/phpunit
     in this checkout, or no Test/Unit directory), not a failure -- unless
     not_run is set: then the sidecar gave no answer and nothing is known.
+    tests_run/tests_failed are None for a suite that stopped before its end.
     """
 
     __test__ = False  # not a pytest test class -- name just starts with "Test"
 
     executed: bool
-    tests_run: int = 0
-    tests_failed: int = 0
+    tests_run: int | None = 0
+    tests_failed: int | None = 0
     coverage_percent: float | None = None
     not_run: bool = False
 

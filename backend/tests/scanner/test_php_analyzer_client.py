@@ -448,6 +448,23 @@ async def test_check_php_unit_tests_turns_failures_into_quality_findings(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_a_test_suite_that_crashed_is_a_finding_and_not_a_module_without_tests(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "app.scanner.php_analyzer_client.httpx.AsyncClient",
+        lambda *a, **k: _PhpunitAsyncClient({"executed": True, "stopped": "PHP Fatal error: boom"}),
+    )
+
+    result, findings = await check_php_unit_tests(tmp_path)
+
+    # Executed, but with no numbers: those of the last complete run are cleared.
+    assert (result.executed, result.not_run) == (True, False)
+    assert (result.tests_run, result.tests_failed, result.coverage_percent) == (None, None, None)
+    assert [(f.check_type, f.message) for f in findings] == [
+        ("phpunit_failure", "The unit tests gave no result: PHP Fatal error: boom")
+    ]
+
+
+@pytest.mark.asyncio
 async def test_check_php_unit_tests_fails_open_on_connection_error(tmp_path, monkeypatch):
     module_root = tmp_path / "Vendor" / "Module"
     module_root.mkdir(parents=True)
