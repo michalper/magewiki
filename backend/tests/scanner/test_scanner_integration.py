@@ -406,6 +406,23 @@ async def test_scan_repository_preserves_phpmetrics_findings_on_a_no_op_rescan(
 
 
 @pytest.mark.asyncio
+async def test_a_scan_says_when_packagist_gave_no_answer(demo_store_path: Path, db_session, monkeypatch):
+    """Nothing known about a package is not the same as no vulnerabilities."""
+
+    async def fake_check(session, requirements, unreachable):
+        unreachable.update({"acme/a", "acme/b", "acme/c", "acme/d"})
+        return []
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_security_advisories", fake_check)
+    monkeypatch.setattr("app.scanner.orchestrator.check_abandoned_outdated", fake_check)
+
+    result = await scan_repository(str(demo_store_path.resolve()), db_session)
+
+    [warning] = [w for w in result.warnings if "Packagist" in w]
+    assert "no answer for 4 package(s): acme/a, acme/b, acme/c, ..." in warning
+
+
+@pytest.mark.asyncio
 async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
     demo_store_path: Path, db_session, monkeypatch
 ):
@@ -972,17 +989,27 @@ async def test_scan_repository_keeps_a_module_whose_module_xml_fails_to_parse(
 
 
 @pytest.mark.asyncio
-async def test_a_scan_says_when_packagist_gave_no_answer(demo_store_path: Path, db_session, monkeypatch):
-    """Nothing known about a package is not the same as no vulnerabilities."""
+async def test_a_module_declaring_a_class_twice_is_saved_with_one_of_them(tmp_path: Path, db_session):
+    """Two shapes real modules use: one class per Magento version in an if/else,
+    and a copy under Test/. Either used to make the whole module fail to save."""
+    module_dir = tmp_path / "app" / "code" / "Vendor" / "Twice"
+    for relative, content in {
+        "etc/module.xml": '<config><module name="Vendor_Twice"/></config>',
+        "Model/Proxy.php": "<?php\nnamespace Vendor\\Twice\\Model;\nif (interface_exists('X')) {\n"
+        "    class Proxy extends \\X {}\n} else {\n    class Proxy {}\n}\n",
+        "Model/Thing.php": "<?php\nnamespace Vendor\\Twice\\Model;\nclass Thing {}\n",
+        "Test/Thing.php": "<?php\nnamespace Vendor\\Twice\\Model;\nclass Thing {}\n",
+    }.items():
+        (module_dir / relative).parent.mkdir(parents=True, exist_ok=True)
+        (module_dir / relative).write_text(content)
 
-    async def fake_check(session, requirements, unreachable):
-        unreachable.update({"acme/a", "acme/b", "acme/c", "acme/d"})
-        return []
+    result = await scan_repository(str(tmp_path), db_session)
 
-    monkeypatch.setattr("app.scanner.orchestrator.check_security_advisories", fake_check)
-    monkeypatch.setattr("app.scanner.orchestrator.check_abandoned_outdated", fake_check)
-
-    result = await scan_repository(str(demo_store_path.resolve()), db_session)
-
-    [warning] = [w for w in result.warnings if "Packagist" in w]
-    assert "no answer for 4 package(s): acme/a, acme/b, acme/c, ..." in warning
+    assert [m.status for m in result.modules] == ["created"]
+    rows = await db_session.execute(
+        select(PhpClass.class_name, PhpClass.file_path, PhpClass.start_line)
+        .join(Module, Module.id == PhpClass.module_id)
+        .where(Module.repo_root == str(tmp_path))
+    )
+    assert sorted(rows.tuples().all()) == [("Proxy", "Model/Proxy.php", 4), ("Thing", "Model/Thing.php", 3)]
+    assert len([w for w in result.modules[0].warnings if "declared more than once" in w]) == 2
