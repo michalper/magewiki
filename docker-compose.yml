@@ -1,5 +1,8 @@
 services:
+  # Every long-running service restarts by itself: the worker exits when it loses
+  # Redis, and nothing else would bring it back.
   db:
+    restart: unless-stopped
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -16,6 +19,7 @@ services:
       retries: 5
 
   redis:
+    restart: unless-stopped
     image: redis:7-alpine
     ports:
       - "${REDIS_PORT:-6379}:6379"
@@ -41,6 +45,7 @@ services:
     command: ["alembic", "upgrade", "head"]
 
   api:
+    restart: unless-stopped
     build:
       context: ./backend
     env_file: .env
@@ -70,6 +75,7 @@ services:
       - php_analyzer_net
 
   worker:
+    restart: unless-stopped
     build:
       context: ./backend
     env_file: .env
@@ -95,6 +101,7 @@ services:
       - php_analyzer_net
 
   php-analyzer:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: php-analyzer/Dockerfile
@@ -120,6 +127,7 @@ services:
       - php_analyzer_net
 
   web:
+    restart: unless-stopped
     build:
       context: ./frontend
     env_file: .env
@@ -144,6 +152,7 @@ services:
   # on the host instead for GPU acceleration -- see README's "Running fully
   # local" section for both paths.
   ollama:
+    restart: unless-stopped
     image: ollama/ollama:latest
     profiles: ["local-ai"]
     ports:
