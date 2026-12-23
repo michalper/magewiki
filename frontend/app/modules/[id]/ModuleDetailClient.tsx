@@ -547,8 +547,8 @@ export default function ModuleDetailClient({ id }: { id: string }) {
                     <SeverityBadge severity="warning">PHP checks incomplete</SeverityBadge>
                   </TooltipTrigger>
                   <TooltipContent>
-                    No result from: {moduleQuery.data.php_checks_not_run.join(", ")}. Missing findings
-                    don&apos;t mean clean code; the next scan runs them again.
+                    No result from: {moduleQuery.data.php_checks_not_run.join(", ")}. Their findings
+                    may be missing or out of date; the next scan runs them again.
                   </TooltipContent>
                 </Tooltip>
               )}

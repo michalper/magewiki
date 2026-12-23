@@ -1359,7 +1359,15 @@ async def _persist_module(
                 )
             )
         else:
-            await session.execute(delete(ModuleQualityFinding).where(ModuleQualityFinding.module_id == module.id))
+            # The PHP tools' findings are replaced below, tool by tool, once each
+            # has answered: dropping them during an outage would show up as an
+            # improvement in the stats, the history and the digest.
+            await session.execute(
+                delete(ModuleQualityFinding).where(
+                    ModuleQualityFinding.module_id == module.id,
+                    ModuleQualityFinding.check_type.notin_(PHP_TOOL_CHECK_TYPES.values()),
+                )
+            )
         await session.execute(
             delete(ComposerPackageRequirement).where(ComposerPackageRequirement.module_id == module.id)
         )
@@ -1657,16 +1665,13 @@ async def _persist_module(
     if config_xml.is_file() and is_safe_to_read(config_xml):
         secret_sources["etc/config.xml"] = await asyncio.to_thread(config_xml.read_bytes)
     quality_findings = [*session_findings, *php_findings, *scan_hardcoded_secrets(secret_sources)]
-    if skip_file_hash_dependent_checks:
-        rerun = php_tools - set(php_checks_not_run)
-        if rerun:
-            await session.execute(
-                delete(ModuleQualityFinding).where(
-                    ModuleQualityFinding.module_id == module.id,
-                    ModuleQualityFinding.check_type.in_([PHP_TOOL_CHECK_TYPES[tool] for tool in rerun]),
-                )
-            )
-    else:
+    answered = [PHP_TOOL_CHECK_TYPES[tool] for tool in php_tools - set(php_checks_not_run)]
+    await session.execute(
+        delete(ModuleQualityFinding).where(
+            ModuleQualityFinding.module_id == module.id, ModuleQualityFinding.check_type.in_(answered)
+        )
+    )
+    if not skip_file_hash_dependent_checks:
         quality_findings += [
             *composer_completeness_findings(pm.composer),
             *check_license_risk(
