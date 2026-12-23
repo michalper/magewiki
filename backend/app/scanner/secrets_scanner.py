@@ -75,19 +75,17 @@ def _line_of(source: str, offset: int) -> int:
 
 
 def _scan_text(source: str, relative_file_path: str) -> list[QualityFinding]:
-    findings: list[QualityFinding] = []
-
-    for label, pattern in _BRANDED_PATTERNS:
-        findings.extend(
-            QualityFinding(
-                check_type="hardcoded_secret",
-                severity="blocking",
-                file_path=relative_file_path,
-                line=_line_of(source, match.start()),
-                message=f"{label}: {_redact(match.group(0))}",
-            )
-            for match in pattern.finditer(source)
+    branded = [(label, match) for label, pattern in _BRANDED_PATTERNS for match in pattern.finditer(source)]
+    findings = [
+        QualityFinding(
+            check_type="hardcoded_secret",
+            severity="blocking",
+            file_path=relative_file_path,
+            line=_line_of(source, match.start()),
+            message=f"{label}: {_redact(match.group(0))}",
         )
+        for label, match in branded
+    ]
 
     # Test/ is full of made-up passwords; only a branded key above is worth
     # reporting there.
@@ -100,6 +98,9 @@ def _scan_text(source: str, relative_file_path: str) -> list[QualityFinding]:
         candidates = [(m, m.group(5), _is_plain_assignment(m)) for m in _ASSIGNED_RE.finditer(source)]
     for match, value, any_value in candidates:
         if _PLACEHOLDER_RE.search(value) or not (any_value or _looks_generated(value)):
+            continue
+        # $api_key = 'sk_live_...' is one secret, already reported by its brand.
+        if any(match.start() <= found.start() < match.end() for _, found in branded):
             continue
         findings.append(
             QualityFinding(
