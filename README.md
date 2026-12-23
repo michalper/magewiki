@@ -486,6 +486,10 @@ kubectl wait --for=condition=available deployment/api deployment/worker deployme
 - Trigger the scan CronJob on demand: `kubectl create job --from=cronjob/scan-demo-store manual-test -n magewiki`
 - Teardown: `kind delete cluster --name magewiki`
 
+## Author
+
+Built by Michał Per — [perskie.it](https://perskie.it).
+
 ## License
 
 MIT — see `LICENSE`.
