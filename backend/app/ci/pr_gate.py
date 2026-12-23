@@ -22,7 +22,16 @@ from pathlib import Path
 
 import httpx
 
+# GitHub rejects a comment over 65536 characters, and with it the whole report.
+_MAX_REPORT_LENGTH = 60_000
+# Non-blocking findings listed per module; the rest is only counted.
+_MAX_OTHER_FINDINGS = 20
+
 _SEVERITY_BADGE = {"blocking": "\U0001f534", "warning": "\U0001f7e0", "info": "\U0001f535"}
+
+
+class UnknownStoreError(Exception):
+    """MageWiki has no scanned store under the given repo_root."""
 
 
 @dataclass
@@ -83,6 +92,8 @@ def fetch_findings(api_url: str, magewiki_repo_root: str, paths: list[str]) -> G
         params={"repo_root": magewiki_repo_root, "paths": ",".join(paths)},
         timeout=30.0,
     )
+    if response.status_code == 404:
+        raise UnknownStoreError(magewiki_repo_root)
     response.raise_for_status()
     body = response.json()
 
@@ -113,21 +124,30 @@ def render_report(result: GateResult) -> str:
     else:
         lines.append("✅ No blocking findings on the modules this PR touches.")
     lines.append("")
+    if result.unmatched_paths:
+        lines += [f"{len(result.unmatched_paths)} changed file(s) are not part of any scanned module.", ""]
 
     for module in sorted(result.modules, key=lambda m: m.name):
         if not module.findings:
             continue
         lines.append(f"### {module.name} (`{module.path}`)")
-        for finding in sorted(module.findings, key=lambda f: (f.severity != "blocking", f.check_type)):
+        ordered = sorted(module.findings, key=lambda f: (f.severity != "blocking", f.check_type))
+        shown = sum(f.severity == "blocking" for f in ordered) + _MAX_OTHER_FINDINGS
+        for finding in ordered[:shown]:
             badge = _SEVERITY_BADGE.get(finding.severity, "⚪")
             citation = ""
             if finding.file_path:
                 location = f"{finding.file_path}:{finding.line}" if finding.line is not None else finding.file_path
                 citation = f" — `{location}`"
             lines.append(f"- {badge} **{finding.check_type}**: {finding.message}{citation}")
+        if len(ordered) > shown:
+            lines.append(f"- … and {len(ordered) - shown} more that don't block")
         lines.append("")
 
-    return "\n".join(lines).rstrip() + "\n"
+    report = "\n".join(lines).rstrip() + "\n"
+    if len(report) > _MAX_REPORT_LENGTH:
+        report = report[:_MAX_REPORT_LENGTH].rsplit("\n", 1)[0] + "\n\n… report shortened, see MageWiki for the rest.\n"
+    return report
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,14 +162,25 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     paths = changed_files(args.local_checkout, args.base_ref)
-    result = fetch_findings(args.api_url, args.magewiki_repo_root, paths)
-    report = render_report(result)
+    try:
+        result = fetch_findings(args.api_url, args.magewiki_repo_root, paths)
+    except UnknownStoreError:
+        # Passing here would switch the gate off for good over a typo.
+        failed = True
+        report = (
+            "## MageWiki PR gate\n\n"
+            f"❌ Nothing was checked: MageWiki has no scanned store at `{args.magewiki_repo_root}`. "
+            "Set the gate's repo root to the path shown on MageWiki's Repos page, or scan the store first.\n"
+        )
+    else:
+        failed = result.has_blocking_finding
+        report = render_report(result)
 
     with Path(args.report).open("w") as report_file:
         report_file.write(report)
     print(report)
 
-    return 1 if result.has_blocking_finding else 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":  # pragma: no cover - entry-point guard, exercised via subprocess, not instrumented

@@ -963,13 +963,17 @@ async def list_findings_by_path(
     is by longest-prefix against Module.path (not a FK -- a diff only gives
     file paths), so "module-foo" never swallows "module-foo-extra"; a
     Module.path of "." (a single-module repo whose root is the module root)
-    matches everything but loses to any more specific module.
+    matches everything but loses to any more specific module. An unknown
+    `repo_root` is a 404: an empty answer would read as "nothing wrong".
     """
+    repo_root = repo_root.rstrip("/")
     changed_paths = [p.strip() for p in paths.split(",") if p.strip()]
 
     candidates = (
         await session.execute(select(Module.id, Module.name, Module.path).where(Module.repo_root == repo_root))
     ).all()
+    if not candidates:
+        raise HTTPException(status_code=404, detail=f"no scanned store at {repo_root}")
 
     matched_paths_by_module: dict[int, list[str]] = {}
     module_info: dict[int, tuple[str, str]] = {}
