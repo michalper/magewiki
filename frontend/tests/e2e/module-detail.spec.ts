@@ -73,6 +73,28 @@ test("the dependency graph page renders real nodes for the module", async ({ pag
 });
 
 
+test("a module page says why the AI analysis failed", async ({ page }) => {
+  // No AI provider runs here, so the failure is put into the API's real answer.
+  await page.route(/\/modules\/\d+$/, async (route) => {
+    if (route.request().resourceType() === "document") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), state: "failed", last_error: "Insufficient balance" },
+    });
+  });
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Vendor_Module");
+  await page.getByRole("link", { name: "Vendor_Module", exact: true }).first().click();
+
+  await expect(page.getByText("The AI analysis failed: Insufficient balance")).toBeVisible();
+});
+
+
 test("a module page with long class names fits on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   const long = "Vendor\\InventoryConfigurableProductAdminUi\\Plugin\\Model\\ResourceModel\\UpdateStockChangedAutoPlugin";

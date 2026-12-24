@@ -21,8 +21,16 @@ _BRANDED_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     # by SonarCloud python:S5842/S6323): that would be redundant with the
     # outer "?" and match the empty string pointlessly.
     ("PEM private key", re.compile(r"-----BEGIN (RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
-    ("Basic-auth URL credential", re.compile(r"(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://[^\s/'\"]+:[^\s/'\"@]+@")),
 ]
+
+_BASIC_AUTH_URL = "Basic-auth URL credential"
+_BASIC_AUTH_RE = re.compile(
+    r"(?<![a-z0-9+.-])(?P<shown>[a-z][a-z0-9+.-]*://[^\s/'\"]+:(?P<password>[^\s/'\"@]+)@)[^\s/'\"]*"
+)
+# https://user:pass@... in a description or a comment.
+_EXAMPLE_PASSWORD_RE = re.compile(r"(?i)pass(word|wd)?|pwd|secret")
+
+_TEST_FOLDERS = ("test/", "tests/", "dev/tests/")
 
 _KEYWORD = r"(?:password|passwd|secret|api[_-]?key|token)"
 
@@ -37,6 +45,15 @@ _ASSIGNED_RE = re.compile(
 # The same in etc/config.xml, where a module's default settings live.
 _XML_VALUE_RE = re.compile(rf"(?i)<([\w-]{{0,40}}{_KEYWORD}[\w-]{{0,40}})(?:\s[^>]*)?>\s*([^<\s]+)\s*</")
 _BARE_KEYWORD_RE = re.compile(rf"(?i){_KEYWORD}")
+
+
+def _is_path_or_pattern(value: str) -> bool:
+    """A config path (algolia/credentials/api_key) or a regular expression
+    ('/^[a-z0-9]{32}$/') that describes a secret instead of being one."""
+    return (
+        re.fullmatch(r"[a-z0-9_]+(/[a-z0-9_]+)+", value) is not None
+        or re.fullmatch(r"([/#~]).*[\[\\(].*\1[a-zA-Z]*", value) is not None
+    )
 
 
 def _looks_generated(value: str) -> bool:
@@ -89,15 +106,29 @@ def _scan_text(source: str, relative_file_path: str) -> list[QualityFinding]:
 
     # Test/ is full of made-up passwords; only a branded key above is worth
     # reporting there.
-    if relative_file_path.lower().startswith(("test/", "tests/")):
+    if relative_file_path.lower().startswith(_TEST_FOLDERS):
         return findings
+
+    for match in _BASIC_AUTH_RE.finditer(source):
+        if _PLACEHOLDER_RE.search(match.group(0)) or _EXAMPLE_PASSWORD_RE.fullmatch(match["password"]):
+            continue
+        branded.append((_BASIC_AUTH_URL, match))
+        findings.append(
+            QualityFinding(
+                check_type="hardcoded_secret",
+                severity="blocking",
+                file_path=relative_file_path,
+                line=_line_of(source, match.start()),
+                message=f"{_BASIC_AUTH_URL}: {_redact(match['shown'])}",
+            )
+        )
 
     if relative_file_path.endswith(".xml"):
         candidates = [(m, m.group(2), False) for m in _XML_VALUE_RE.finditer(source)]
     else:
         candidates = [(m, m.group(5), _is_plain_assignment(m)) for m in _ASSIGNED_RE.finditer(source)]
     for match, value, any_value in candidates:
-        if _PLACEHOLDER_RE.search(value) or not (any_value or _looks_generated(value)):
+        if _PLACEHOLDER_RE.search(value) or _is_path_or_pattern(value) or not (any_value or _looks_generated(value)):
             continue
         # $api_key = 'sk_live_...' is one secret, already reported by its brand.
         if any(match.start() <= found.start() < match.end() for _, found in branded):
