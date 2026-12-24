@@ -15,7 +15,7 @@ class FleetTrendPoint:
 
 
 async def get_fleet_trend(session: AsyncSession) -> list[FleetTrendPoint]:
-    """One point per module_history_snapshots row, fleet-wide, oldest first --
+    """One point per scan that changed something, fleet-wide, oldest first --
     "is the whole fleet getting better or worse," not just one module's own
     history (GET /modules/{id}/history already answers that). No new
     scanning or parsing: Phase 16 already writes a snapshot on every change.
@@ -28,6 +28,9 @@ async def get_fleet_trend(session: AsyncSession) -> list[FleetTrendPoint]:
     lateral join -- simpler and safer for a timeline this sparse (snapshot
     *events*, not daily samples), and the whole fleet's history comfortably
     fits in memory at this project's scale.
+
+    All snapshots of one scan are written in one transaction, so they share
+    their `scanned_at` (Postgres's now()) and become one point.
 
     `counts` carries the same per-check_type breakdown forward, not just its
     sum -- `total_findings` is now derived from it (sum(counts.values())),
@@ -57,6 +60,8 @@ async def get_fleet_trend(session: AsyncSession) -> list[FleetTrendPoint]:
             fleet_counts[check_type] = fleet_counts.get(check_type, 0) + count
         latest_by_module[module_id] = dict(finding_counts)
 
+        if points and points[-1].scanned_at == scanned_at:
+            points.pop()
         snapshot_counts = {k: v for k, v in fleet_counts.items() if v != 0}
         points.append(
             FleetTrendPoint(
