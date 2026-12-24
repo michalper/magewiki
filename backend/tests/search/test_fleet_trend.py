@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.models import Module, ModuleHistorySnapshot, ModuleRemoval
-from app.scanner.orchestrator import scan_repository
+from app.scanner.orchestrator import remove_store, scan_repository
 from app.search.fleet_trend import get_fleet_trend
 
 
@@ -215,3 +215,24 @@ async def test_a_removed_module_counts_until_the_scan_that_noticed_it(tmp_path, 
     )
     index = next(i for i, p in enumerate(after) if p.scanned_at == removed_at)
     assert after[index].total_findings == after[index - 1].total_findings - findings
+
+
+@pytest.mark.asyncio
+async def test_a_removal_and_the_changes_of_the_same_scan_are_one_point(tmp_path, db_session):
+    for name in ("Kept", "Gone"):
+        module_dir = tmp_path / "app" / "code" / "Vendor" / name
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text(f'<config><module name="Vendor_{name}"/></config>')
+        (module_dir / "registration.php").write_text("<?php")
+        (module_dir / "composer.json").write_text("{}")
+    await scan_repository(str(tmp_path), db_session)
+    points = len(await get_fleet_trend(db_session))
+
+    shutil.rmtree(tmp_path / "app" / "code" / "Vendor" / "Gone")
+    (tmp_path / "app" / "code" / "Vendor" / "Kept" / "composer.json").unlink()
+    await scan_repository(str(tmp_path), db_session)
+    assert len(await get_fleet_trend(db_session)) == points + 1
+
+    # Removing the store by hand forgets the module that was gone before, too.
+    await remove_store(str(tmp_path), db_session)
+    assert len(await get_fleet_trend(db_session)) == points - 1

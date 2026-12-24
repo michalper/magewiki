@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, func, select, text
+from sqlalchemy import ColumnElement, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -500,6 +500,7 @@ async def remove_store(repo_root: str, session: AsyncSession) -> int:
         # Every child table references modules.id with ON DELETE CASCADE.
         removed = await session.scalars(delete(Module).where(Module.repo_root == repo_root).returning(Module.id))
         module_count = len(removed.all())
+        await session.execute(delete(ModuleRemoval).where(ModuleRemoval.repo_root == repo_root))
         await session.commit()
     return module_count
 
@@ -736,7 +737,7 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
             "warning": outcome.warnings[0] if outcome.warnings else None,
         }
 
-    await _remove_modules_gone_from_disk(
+    removal_ids = await _remove_modules_gone_from_disk(
         session, root, {pm.module_xml.name for pm in parsed}, unparsed_paths, bool(discovered), result
     )
 
@@ -816,6 +817,11 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     # same before/after finding_counts comparison already happening there
     # is also exactly what an alert needs, so it returns any alert-worthy
     # increases found along the way instead of a second pass over the data.
+    # In one transaction with the snapshots, so that they share a timestamp and the
+    # fleet trend shows one point for this scan.
+    await session.execute(
+        update(ModuleRemoval).where(ModuleRemoval.id.in_(removal_ids)).values(removed_at=func.now())
+    )
     module_alerts = await write_history_snapshots(session, root, settings.alert_check_type_tuple)
     await send_quality_alert(settings.alert_webhook_url, str(root), module_alerts)
 
@@ -865,7 +871,7 @@ async def _remove_modules_gone_from_disk(
     unparsed_paths: set[str],
     anything_discovered: bool,
     result: ScanResult,
-) -> None:
+) -> list[int]:
     """Delete this store's modules that are no longer on disk, so a removed module
     stops showing up in the catalog, chat and cross-module conflict checks.
 
@@ -883,7 +889,7 @@ async def _remove_modules_gone_from_disk(
             )
             result.warnings.append(message)
             logger.warning(message)  # nobody sees the result of a nightly scan
-        return
+        return []
     gone = (
         await session.execute(
             select(Module.id, Module.name, Module.created_at).where(
@@ -894,7 +900,7 @@ async def _remove_modules_gone_from_disk(
         )
     ).all()
     if not gone:
-        return
+        return []
     result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name, _created_at in gone)
     gone_ids = [module_id for module_id, _name, _created_at in gone]
     snapshots = await session.execute(
@@ -905,7 +911,7 @@ async def _remove_modules_gone_from_disk(
     history: dict[int, list[Any]] = defaultdict(list)
     for module_id, scanned_at, finding_counts in snapshots:
         history[module_id].append([scanned_at.isoformat(), finding_counts])
-    session.add_all(
+    removals = [
         ModuleRemoval(
             repo_root=str(root),
             module_name=name,
@@ -914,10 +920,13 @@ async def _remove_modules_gone_from_disk(
             history=history[module_id],
         )
         for module_id, name, created_at in gone
-    )
+    ]
+    session.add_all(removals)
     # Every child table references modules.id with ON DELETE CASCADE.
     await session.execute(delete(Module).where(Module.id.in_(gone_ids)))
+    removal_ids = [removal.id for removal in removals]
     await session.commit()
+    return removal_ids
 
 
 def _loaded_by(root: Path) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
