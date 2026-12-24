@@ -1,5 +1,6 @@
 import shutil
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select, update
@@ -1163,6 +1164,36 @@ async def test_a_scan_says_when_github_gave_no_answer(demo_store_path: Path, db_
     result = await scan_repository(str(demo_store_path.resolve()), db_session)
 
     assert any(w.startswith("GitHub gave no answer about the latest Magento release") for w in result.warnings)
+
+
+@pytest.mark.asyncio
+async def test_a_plugin_declared_in_another_module_rebuilds_the_search_index(tmp_path, db_session, monkeypatch):
+    for name in ("A", "B"):
+        module_dir = tmp_path / "app" / "code" / "Vendor" / name
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text(f'<config><module name="Vendor_{name}"/></config>')
+        (module_dir / "registration.php").write_text("<?php")
+    hook = tmp_path / "app" / "code" / "Vendor" / "A" / "Hook.php"
+    hook.write_text("<?php namespace Vendor\\A; class Hook { function beforeSave() {} }")
+    await scan_repository(str(tmp_path), db_session)
+    module = await db_session.scalar(
+        select(Module).where(Module.repo_root == str(tmp_path), Module.name == "Vendor_A")
+    )
+    module.state = "up_to_date"
+    await db_session.commit()
+
+    pool = AsyncMock()
+    monkeypatch.setattr("app.scanner.orchestrator.get_arq_pool", AsyncMock(return_value=pool))
+    assert (await scan_repository(str(tmp_path), db_session)).tasks_enqueued == 0
+    (tmp_path / "app" / "code" / "Vendor" / "B" / "etc" / "di.xml").write_text(
+        '<config><type name="X"><plugin name="p" type="Vendor\\A\\Hook"/></type></config>'
+    )
+    await scan_repository(str(tmp_path), db_session)
+    await db_session.refresh(module)
+
+    assert module.state == "embedding"
+    jobs = [call.args for call in pool.enqueue_job.await_args_list if call.args[1] == module.id]
+    assert jobs == [("embed_chunks", module.id, module.current_hash)]
 
 
 @pytest.mark.asyncio

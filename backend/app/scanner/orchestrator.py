@@ -15,6 +15,7 @@ from app.config import settings
 from app.db import engine
 from app.models import (
     AclResource,
+    Chunk,
     ComposerPackageRequirement,
     ConfigField,
     CronJob,
@@ -238,6 +239,7 @@ class ModuleScanOutcome:
     module_id: int | None = None
     module_current_hash: str | None = None
     pending_file_count: int = 0
+    rebuild_search_index: bool = False
     php_checks_not_run: list[str] = field(default_factory=list)
     unreadable_folders: list[str] = field(default_factory=list)
     packages_not_checked: set[str] = field(default_factory=set)
@@ -713,6 +715,16 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
                 outcome.module_current_hash,
                 _job_id=f"synthesize:{outcome.module_id}:{outcome.module_current_hash}",
             )
+
+        if outcome.status != "error" and outcome.rebuild_search_index:
+            pool = await get_arq_pool()
+            await pool.enqueue_job(
+                "embed_chunks",
+                outcome.module_id,
+                outcome.module_current_hash,
+                _job_id=f"embed:{outcome.module_id}:{outcome.module_current_hash}",
+            )
+            tasks_enqueued += 1
 
         processed += 1
         yield {
@@ -1667,6 +1679,7 @@ async def _persist_module(
     # other quality checks.
     fqcn_to_file = {entry.fqcn: entry.file_path for entry in classes}
 
+    files_with_hooks: set[str] = set()
     for entry in classes:
         top_level_dir = entry.file_path.split("/", 1)[0]
         in_plugin_dir = top_level_dir == "Plugin"
@@ -1704,6 +1717,8 @@ async def _persist_module(
         session.add(php_class)
 
         if is_plugin or is_observer:
+            if entry.methods:
+                files_with_hooks.add(entry.file_path)
             await session.flush()  # assign php_class.id
             for m in entry.methods:
                 session.add(
@@ -1711,6 +1726,17 @@ async def _persist_module(
                         class_id=php_class.id, name=m.name, start_line=m.start_line, end_line=m.end_line
                     )
                 )
+
+    # Another module's di.xml or events.xml can make a class here a plugin or an
+    # observer, or stop doing so, while no file of this module changes. Only the
+    # search index is rebuilt then: no LLM call, and known texts aren't embedded again.
+    if module.state == "up_to_date":
+        indexed = await session.scalars(
+            select(Chunk.relative_path).where(Chunk.module_id == module.id, Chunk.chunk_type == "method").distinct()
+        )
+        if set(indexed) != files_with_hooks:
+            module.state = outcome.state = "embedding"
+            outcome.rebuild_search_index = True
 
     requirements = pm.composer.requirements if pm.composer else {}
     dev_requirements = pm.composer.dev_requirements if pm.composer else {}

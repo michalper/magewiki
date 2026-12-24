@@ -5437,6 +5437,13 @@ last module. Closing the tab in between left a 760-module store with 70 of 1686 
 next complete scan. Now each check replaces its own findings at the end
 (`_CROSS_MODULE_CHECK_TYPES`). The scan itself still ends with the tab.
 
+**The search index follows plugins and observers declared elsewhere (recorded
+2026-12-24):** another module's di.xml can turn a class into a plugin while no file of the
+class's own module changes. The scan updated the class, but its methods stayed out of the
+search index. A module whose indexed method files differ from its hook classes now gets its
+index rebuilt, which embeds only new texts. Its description isn't written again: that
+would be a paid LLM call for an unchanged module.
+
 **A folder without read permission no longer turns off every PHP check (recorded
 2026-12-24):** PHPStan, PHPMD, phpcs, Rector and the file list for PhpMetrics each give up
 on the whole module when they meet one. The sidecar now hands them everything around such
