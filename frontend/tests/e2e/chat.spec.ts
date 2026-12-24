@@ -5,6 +5,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("sending a question shows it immediately and resolves to a real response", async ({ page }) => {
+  // Without an AI key the API can answer before "Thinking..." is ever seen, so the
+  // request waits until the test has seen it. The answer itself is the API's own.
+  let release = () => {};
+  const seen = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/chat", async (route) => {
+    if (route.request().method() === "POST") await seen;
+    await route.continue();
+  });
+
   await page.goto("/chat");
 
   const input = page.getByLabel("Chat message");
@@ -14,6 +23,7 @@ test("sending a question shows it immediately and resolves to a real response", 
   await expect(page.getByText("Do we have a Klaviyo integration?")).toBeVisible();
   // Thinking... while the request is in flight.
   await expect(page.getByRole("button", { name: "Thinking..." })).toBeVisible();
+  release();
 
   // No LLM key is configured for this suite (ci.yml's e2e-smoke job), so the
   // real, deterministic outcome is the agent's own graceful failure path
