@@ -5441,3 +5441,10 @@ history was deleted with it, so the chart lowered every past point instead of sh
 drop on the day of the removal. The removal row now keeps the history
 (`module_removals.history`), for as long as snapshots are kept. A store removed by hand on
 the Repos page is forgotten completely, past points included.
+
+**Store paths with "[", "]" or "*" (recorded 2026-12-24):** PHPStan, Rector and phpcs read
+an excluded path as a pattern, so in such a store they also analysed each module's nested
+vendor/ and Test/. The special characters now become "any one character" in the patterns.
+Migration 0066 runs the three tools once more there.
+
+
