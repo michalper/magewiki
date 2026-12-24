@@ -5352,6 +5352,10 @@ switch to a local model left every module failing. `alembic upgrade head` now en
 `match_embedding_column`. It drops the chunks, which another model can't use anyway,
 and the worker embeds the modules again; the old vectors stay in `analysis_cache`.
 
+**Every group of colliding plugins is reported (recorded 2026-12-24):** only the first
+group with the same sortOrder on a method was, and which one came first depended on the
+order of database rows, so warnings moved between modules without a change in the code.
+
 **A model without a known price counts towards the budget (recorded 2026-12-24):** it was
 recorded as $0, so `LLM_MONTHLY_BUDGET_USD` never stopped it. It now counts at
 `LLM_UNPRICED_MODEL_USD_PER_MTOK` (default 3, the input price of a mid-size model).
