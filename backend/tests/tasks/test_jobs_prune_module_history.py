@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from app.models import Module, ModuleHistorySnapshot
+from app.models import Module, ModuleHistorySnapshot, ModuleRemoval
 from app.tasks.jobs import prune_module_history
 
 
@@ -73,3 +73,22 @@ async def test_prune_leaves_a_single_old_baseline_snapshot_alone(db_session):
         await db_session.scalars(select(ModuleHistorySnapshot).where(ModuleHistorySnapshot.module_id == module.id))
     ).all()
     assert len(remaining) == 1
+
+
+@pytest.mark.asyncio
+async def test_prune_forgets_modules_removed_over_a_year_ago(db_session):
+    repo_root = f"/tmp/prune-test-{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    for name, days in (("Vendor_Old", 400), ("Vendor_Recent", 10)):
+        removed_at = now - timedelta(days=days)
+        db_session.add(
+            ModuleRemoval(
+                repo_root=repo_root, module_name=name, known_since=removed_at, removed_at=removed_at, total_findings=0
+            )
+        )
+    await db_session.commit()
+
+    await prune_module_history({})
+
+    names = await db_session.scalars(select(ModuleRemoval.module_name).where(ModuleRemoval.repo_root == repo_root))
+    assert names.all() == ["Vendor_Recent"]

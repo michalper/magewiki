@@ -45,6 +45,7 @@ from app.models import (
     Module,
     ModuleDocument,
     ModuleHistorySnapshot,
+    ModuleRemoval,
     PhpClass,
     PhpClassMethod,
 )
@@ -599,6 +600,7 @@ async def prune_module_history(ctx: dict[str, Any]) -> None:
                 ModuleHistorySnapshot.id.not_in(oldest_id_per_module),
             )
         )
+        await session.execute(delete(ModuleRemoval).where(ModuleRemoval.removed_at < cutoff))
         await session.commit()
 
 

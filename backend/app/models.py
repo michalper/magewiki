@@ -762,6 +762,23 @@ class RuntimeLlmConfig(Base):
     )
 
 
+class ModuleRemoval(Base):
+    """A module a scan found gone from disk. Its own row and history are deleted
+    then, so this is what the weekly digest knows about it."""
+
+    __tablename__ = "module_removals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    repo_root: Mapped[str] = mapped_column(Text)
+    module_name: Mapped[str] = mapped_column(Text)
+    # When the module was first scanned.
+    known_since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # Its findings in the last history snapshot. A change earlier in the same week
+    # is therefore not told apart in the digest's fleet-wide delta.
+    total_findings: Mapped[int] = mapped_column(Integer)
+
+
 class ModuleHistorySnapshot(Base):
     """Phase 16: one row per module per *change* (not per scan — see
     app/scanner/history.py's dedup logic) so a module/repo page can answer
