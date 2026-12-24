@@ -46,6 +46,7 @@ from app.scanner.magento_upgrade import compare_against_release
 from app.scanner.orchestrator import (
     ScanAlreadyInProgressError,
     ScanResult,
+    remove_store,
     scan_paths,
     scan_paths_events,
 )
@@ -676,6 +677,8 @@ class RepoSummary(BaseModel):
     """
 
     repo_root: str
+    # Moved, deleted, or its volume isn't mounted.
+    folder_missing: bool
     module_count: int
     enabled_count: int
     has_readme_count: int
@@ -725,7 +728,26 @@ async def list_repos(session: AsyncSession = Depends(get_session)) -> list[RepoS
             repo["finding_counts"][check_type] = repo["finding_counts"].get(check_type, 0) + count
         repo["last_scanned_at"] = max(repo["last_scanned_at"], last_scanned_at)
 
-    return [RepoSummary(repo_root=repo_root, **data) for repo_root, data in sorted(repos.items())]
+    return [
+        RepoSummary(repo_root=repo_root, folder_missing=not Path(repo_root).is_dir(), **data)
+        for repo_root, data in sorted(repos.items())
+    ]
+
+
+class RepoRemovedResponse(BaseModel):
+    modules_removed: int
+
+
+@router.delete("/repos", response_model=RepoRemovedResponse, dependencies=[Depends(require_write_access)])
+async def delete_repo(repo_root: str, session: AsyncSession = Depends(get_session)) -> RepoRemovedResponse:
+    """Forget a store. Only MageWiki's own data is deleted, never the store's files."""
+    try:
+        modules_removed = await remove_store(repo_root, session)
+    except ScanAlreadyInProgressError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not modules_removed:
+        raise HTTPException(status_code=404, detail=f"no scanned store at {repo_root}")
+    return RepoRemovedResponse(modules_removed=modules_removed)
 
 
 @router.get("/repos/sbom")

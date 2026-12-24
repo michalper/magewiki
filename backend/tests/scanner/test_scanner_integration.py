@@ -423,6 +423,30 @@ async def test_a_scan_says_when_packagist_gave_no_answer(demo_store_path: Path, 
 
 
 @pytest.mark.asyncio
+async def test_each_failed_php_check_is_reported_with_its_own_modules(tmp_path, db_session, monkeypatch):
+    for name in ("A", "B", "C", "D"):
+        module_dir = tmp_path / "app" / "code" / "Vendor" / name
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text(f'<config><module name="Vendor_{name}"/></config>')
+        (module_dir / "registration.php").write_text("<?php")
+
+    async def fake_php_static(root, *args):
+        return [], ["phpcs", "phpmd", "phpstan"] if root.name == "B" else ["phpcs", "phpmd"]
+
+    async def fake_php_unit(*args, **kwargs):
+        return TestExecutionResult(executed=False), []
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_unit_tests", fake_php_unit)
+
+    warnings = [w.split(". ")[0] for w in (await scan_repository(str(tmp_path), db_session)).warnings if "PHP" in w]
+    assert len(warnings) == 2
+    assert "PHP checks (phpcs, phpmd) gave no result for 4 module(s)" in warnings[0]
+    assert warnings[0].endswith(", ...")
+    assert warnings[1] == "PHP checks (phpstan) gave no result for 1 module(s): Vendor_B"
+
+
+@pytest.mark.asyncio
 async def test_php_checks_that_gave_no_result_are_reported_and_run_again(
     demo_store_path: Path, db_session, monkeypatch
 ):

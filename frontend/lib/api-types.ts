@@ -134,7 +134,11 @@ export interface paths {
         get: operations["list_repos_repos_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Repo
+         * @description Forget a store. Only MageWiki's own data is deleted, never the store's files.
+         */
+        delete: operations["delete_repo_repos_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1352,6 +1356,11 @@ export interface components {
             /** Remediation */
             remediation: string;
         };
+        /** RepoRemovedResponse */
+        RepoRemovedResponse: {
+            /** Modules Removed */
+            modules_removed: number;
+        };
         /**
          * RepoSummary
          * @description Phase 11: aggregate health across every repo MageWiki has scanned.
@@ -1362,6 +1371,8 @@ export interface components {
         RepoSummary: {
             /** Repo Root */
             repo_root: string;
+            /** Folder Missing */
+            folder_missing: boolean;
             /** Module Count */
             module_count: number;
             /** Enabled Count */
@@ -1697,6 +1708,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoSummary"][];
+                };
+            };
+        };
+    };
+    delete_repo_repos_delete: {
+        parameters: {
+            query: {
+                repo_root: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoRemovedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

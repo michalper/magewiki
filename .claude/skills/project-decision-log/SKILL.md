@@ -5292,6 +5292,13 @@ removal impact, the dependency graph, cleanup candidates and conflicts missed th
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
 
+**A store can be removed (recorded 2026-12-24):** a store whose folder was moved or
+deleted stayed forever and counted in every total, because a scan can't tell that from a
+volume that isn't mounted. The Repos page now marks such a store and has a Remove button
+(`DELETE /repos`, behind the access token). The removal isn't in the weekly digest, which
+would list every module. A store is still known by its real path, so scanning a
+`current -> releases/N` symlink makes a new store on each deploy.
+
 **The module description prompt has a size limit (recorded 2026-12-24):** it listed
 every class and file summary, 160,000 tokens for `Magento_Catalog`, more than common
 models accept, so the module could never get a description. Above 200,000 characters
@@ -5412,6 +5419,12 @@ none: without a key LiteLLM uses the environment's one. The older check on
 `PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
 therefore needs its key entered there too.
 
+**The list of possible duplicates is kept in memory (recorded 2026-12-24):** every module
+description is compared with every other one, which took 9-11 seconds at 1,500 modules on
+each opening of the Repos page. The query now takes about half the time, and its answer is
+reused until a description, name or store changes. The vector index can't help: it gives
+approximate neighbours, and the list must not miss a pair.
+
 **A scan that ends early keeps the cross-module conflicts (recorded 2026-12-24):** each
 module lost its conflict findings when it was saved, and they came back only after the
 last module. Closing the tab in between left a 760-module store with 70 of 1686 until the
@@ -5422,3 +5435,9 @@ next complete scan. Now each check replaces its own findings at the end
 2026-12-24):** PHPStan, PHPMD, phpcs, Rector and the file list for PhpMetrics each give up
 on the whole module when they meet one. The sidecar now hands them everything around such
 a folder (`analysed_paths()`), and the scan names the folder in a warning.
+
+**A removed module stays in the past of the fleet trend (recorded 2026-12-24):** its
+history was deleted with it, so the chart lowered every past point instead of showing a
+drop on the day of the removal. The removal row now keeps the history
+(`module_removals.history`), for as long as snapshots are kept. A store removed by hand on
+the Repos page is forgotten completely, past points included.

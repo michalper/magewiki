@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQueryClient } from "../../test-utils";
@@ -13,6 +13,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/csv", () => ({ downloadFile: vi.fn() }));
 
+import { AccessTokenRequiredError } from "@/lib/access-token";
 import { apiFetch } from "@/lib/api";
 import { downloadFile } from "@/lib/csv";
 
@@ -49,6 +50,7 @@ function moduleSummary(overrides: Partial<Record<string, unknown>> = {}) {
 function repo(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     repo_root: "/sites/store-a",
+    folder_missing: false,
     module_count: 10,
     enabled_count: 8,
     has_readme_count: 5,
@@ -316,5 +318,45 @@ describe("ReposPage", () => {
 
     await waitFor(() => expect(screen.getByText("No repos scanned yet.")).toBeInTheDocument());
     expect(screen.queryByText("Possible duplicate modules")).not.toBeInTheDocument();
+  });
+
+  it("removes a store after a confirmation and an access token", async () => {
+    const stores = [repo(), repo({ repo_root: "/sites/old", folder_missing: true, module_count: 1 })];
+    let removals = 0;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        expect(path).toBe("/repos?repo_root=%2Fsites%2Fold");
+        removals += 1;
+        if (removals === 1) throw new Error("a scan of /sites/old is already in progress");
+        if (removals === 2) throw new AccessTokenRequiredError();
+        stores.pop();
+        return { modules_removed: 1 };
+      }
+      return path === "/repos" ? [...stores] : [];
+    });
+    const user = userEvent.setup();
+    renderWithQueryClient(<ReposPage />);
+
+    await waitFor(() => expect(screen.getAllByText(/Folder not found/)).toHaveLength(1));
+    const removeOld = () => screen.getAllByRole("button", { name: "Remove" })[1];
+    await user.click(removeOld());
+    expect(screen.getByText(/forgets its 1 module,/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(removals).toBe(0);
+    await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+    expect(screen.getByText(/forgets its 10 modules,/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await user.click(removeOld());
+    const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" });
+    await user.click(confirm());
+    expect(await screen.findByText("a scan of /sites/old is already in progress")).toBeInTheDocument();
+    await user.click(confirm());
+    await user.type(await screen.findByLabelText("Access token"), "secret");
+    await user.click(screen.getByRole("button", { name: "Unlock" }));
+
+    await waitFor(() => expect(screen.queryByText("/sites/old")).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("/sites/store-a")).toBeInTheDocument();
   });
 });
