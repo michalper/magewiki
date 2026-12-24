@@ -20,7 +20,6 @@ import { AccessTokenRequiredError } from "@/lib/access-token";
 import type { Audience, ChatEvent, Source } from "@/lib/chat-types";
 import { storeLabel } from "@/lib/store-label";
 import { streamSse } from "@/lib/sse";
-import { useDocumentTitle } from "@/lib/use-document-title";
 
 // Assistant replies are prompted to use markdown (tables, bold, code spans) --
 // rendered with remark-gfm for pipe-table support, since a table otherwise
@@ -158,7 +157,6 @@ const MessageBubble = memo(function MessageBubble({ message }: { message: Displa
 });
 
 export default function ChatPage() {
-  useDocumentTitle("Chat");
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
   const [input, setInput] = useState("");
   const [audience, setAudience] = useState<Audience>("dev");

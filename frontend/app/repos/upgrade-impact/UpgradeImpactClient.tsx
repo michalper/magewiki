@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import type { components } from "@/lib/api-types";
-import { useDocumentTitle } from "@/lib/use-document-title";
 import { useQueryParam } from "@/lib/use-query-param";
 
 type UpgradeImpactResponse = components["schemas"]["UpgradeImpactResponse"];
@@ -20,7 +19,6 @@ async function fetchUpgradeImpact(repoRoot: string, version: string): Promise<Up
 }
 
 export default function UpgradeImpactClient() {
-  useDocumentTitle("Upgrade impact");
   const repoRoot = useQueryParam("repo_root");
   const [versionInput, setVersionInput] = useState("");
   // Submitting is its own piece of state (not just "the input's current

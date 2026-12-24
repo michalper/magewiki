@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { apiFetch } from "@/lib/api";
 import { AccessTokenRequiredError } from "@/lib/access-token";
 import type { components } from "@/lib/api-types";
-import { useDocumentTitle } from "@/lib/use-document-title";
 
 type LlmSettingsResponse = components["schemas"]["LlmSettingsResponse"];
 type LlmSettingsUpdate = components["schemas"]["LlmSettingsUpdate"];
@@ -38,7 +37,6 @@ function KeyBadge({ configured }: { configured: boolean }) {
 }
 
 export default function SettingsPage() {
-  useDocumentTitle("Settings");
   const queryClient = useQueryClient();
   const settingsQuery = useQuery({ queryKey: ["llm-settings"], queryFn: fetchSettings });
 

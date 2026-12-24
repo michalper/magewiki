@@ -29,3 +29,15 @@ test("the header notices that the API went down", async ({ page }) => {
   await page.clock.runFor(31_000);
   await expect(page.getByText("API unreachable")).toBeVisible();
 });
+
+
+test("every page keeps its own tab title after a reload", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("mw-onboarding-dismissed", "true"));
+  for (const name of ["Modules", "Repos", "Stats", "Chat", "Settings"]) {
+    await page.goto(`/${name.toLowerCase()}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(`${name} · MageWiki-AI`);
+  }
+});

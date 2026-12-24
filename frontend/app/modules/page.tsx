@@ -20,7 +20,6 @@ import { TagBadge } from "@/components/tag-badge";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { storeLabel } from "@/lib/store-label";
-import { useDocumentTitle } from "@/lib/use-document-title";
 import { notifyQueryParamChange, useQueryParam } from "@/lib/use-query-param";
 import {
   Table,
@@ -454,7 +453,6 @@ function clearQueryParam(name: string) {
 }
 
 export default function ModulesPage() {
-  useDocumentTitle("Modules");
   const [path, setPath] = useState("");
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
