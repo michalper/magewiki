@@ -5269,6 +5269,12 @@ was read as "no tests", with the last green numbers kept. It is now a
 `phpunit_failure` with the reason, and the old numbers are cleared. The sidecar
 also drops the tools' stderr: unread, it blocked a tool after 64 KB.
 
+**A scan survives leaving the Modules page (recorded 2026-12-24):** the page used
+to abort its scan on unmount, so the store lock wasn't held for nobody. With
+`cacheComponents` Next only hides a visited page and keeps its state, so this
+cancelled the scan of a user who looked at another page and left the button on
+"Scanning..." for good. The stream now runs on; closing the tab still ends it.
+
 **Job locks are renewed, not long (recorded 2026-12-24):** arq locks every running
 job for the longest timeout of any job. With the 4-hour scan timeout, all jobs of a
 killed worker waited 4 hours and `resume-stuck` re-queued them without effect. The
