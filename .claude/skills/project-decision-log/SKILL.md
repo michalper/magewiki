@@ -5466,3 +5466,9 @@ Buckaroo ship stand-ins for Magento classes in Test/. The app took Klaviyo for t
 and removing it as breaking most of the store. Classes under a module's own Test/, Tests/ or
 dev/tests/ now don't count for ownership or dependencies (`NOT_TEST_CODE`). They stay in the
 catalog, so `find_by_class` still finds them.
+
+**GraphQL schemas in the old spelling (recorded 2026-12-24):** `implements A, B` and types
+with an empty body are valid for Magento but not for graphql-core, which then rejects the
+whole file. 12 of 50 real schemas, among them catalog, cart and orders, had no GraphQL
+facts at all. Both spellings are rewritten before parsing; a file that still can't be read
+is logged.
