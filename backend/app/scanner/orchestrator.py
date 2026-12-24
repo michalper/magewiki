@@ -31,11 +31,13 @@ from app.models import (
     ModuleDependency,
     ModuleEmailTemplate,
     ModuleExtensionAttribute,
+    ModuleHistorySnapshot,
     ModuleIndexer,
     ModuleLayoutOp,
     ModuleMenuItem,
     ModuleMview,
     ModuleQualityFinding,
+    ModuleRemoval,
     ModuleRoute,
     ModuleWidget,
     PhpClass,
@@ -796,7 +798,7 @@ async def _remove_modules_gone_from_disk(
         return
     gone = (
         await session.execute(
-            select(Module.id, Module.name).where(
+            select(Module.id, Module.name, Module.created_at).where(
                 Module.repo_root == str(root),
                 Module.name.notin_(found_names),
                 Module.path.notin_(unparsed_paths),
@@ -805,9 +807,23 @@ async def _remove_modules_gone_from_disk(
     ).all()
     if not gone:
         return
-    result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name in gone)
+    result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name, _created_at in gone)
+    gone_ids = [module_id for module_id, _name, _created_at in gone]
+    snapshots = await session.execute(
+        select(ModuleHistorySnapshot.module_id, ModuleHistorySnapshot.finding_counts)
+        .where(ModuleHistorySnapshot.module_id.in_(gone_ids))
+        .order_by(ModuleHistorySnapshot.id)
+    )
+    # The last snapshot of a module wins.
+    last_total = {module_id: sum(finding_counts.values()) for module_id, finding_counts in snapshots}
+    session.add_all(
+        ModuleRemoval(
+            repo_root=str(root), module_name=name, known_since=created_at, total_findings=last_total.get(module_id, 0)
+        )
+        for module_id, name, created_at in gone
+    )
     # Every child table references modules.id with ON DELETE CASCADE.
-    await session.execute(delete(Module).where(Module.id.in_([module_id for module_id, _name in gone])))
+    await session.execute(delete(Module).where(Module.id.in_(gone_ids)))
     await session.commit()
 
 

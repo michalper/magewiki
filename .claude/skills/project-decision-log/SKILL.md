@@ -5335,6 +5335,11 @@ of them share (`lib/store-label.ts`); the module page, the compare columns and t
 export always do. The chat's `sources` event carries `repo_root` under the same rule
 as the tool results (`_name_stores`).
 
+**The weekly digest lists removed modules (recorded 2026-12-24):** deleting a module
+deletes its history too, so the scan leaves a row in `module_removals` (name, store,
+last number of findings), pruned after a year like the history. A module that came and
+went within the week isn't listed. Its findings are subtracted from the weekly total.
+
 **Copies of a module in several stores are one search result (recorded 2026-12-24):**
 the same text of the same module is returned once by `hybrid_search`, with the other
 stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar

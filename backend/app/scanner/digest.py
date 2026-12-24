@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 def _format_text(digest: FleetDigest) -> str:
-    if not digest.new_modules and not digest.changed_modules:
+    if not digest.new_modules and not digest.changed_modules and not digest.removed_modules:
         return "MageWiki-AI weekly fleet digest: no changes in the fleet this week."
 
     def label(module_id: int, module_name: str) -> str:
@@ -21,6 +21,9 @@ def _format_text(digest: FleetDigest) -> str:
         f"- {label(change.module_id, change.module_name)}: {change.previous_total}→{change.current_total} findings"
         for change in digest.changed_modules
     )
+    for removed in digest.removed_modules:
+        store = f" ({removed.repo_root})" if digest.stores else ""
+        lines.append(f"- {removed.module_name}{store}: removed, had {removed.previous_total} findings")
     lines.append(f"Fleet-wide finding delta: {digest.total_delta:+d}")
     return "\n".join(lines)
 
@@ -53,6 +56,14 @@ async def send_fleet_digest(webhook_url: str, digest: FleetDigest) -> None:
                 "current_total": change.current_total,
             }
             for change in digest.changed_modules
+        ],
+        "removed_modules": [
+            {
+                "module_name": removed.module_name,
+                "repo_root": removed.repo_root,
+                "previous_total": removed.previous_total,
+            }
+            for removed in digest.removed_modules
         ],
         "total_delta": digest.total_delta,
     }

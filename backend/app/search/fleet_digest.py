@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Module, ModuleHistorySnapshot
+from app.models import Module, ModuleHistorySnapshot, ModuleRemoval
 
 
 @dataclass
@@ -16,10 +16,18 @@ class FleetDigestModuleChange:
 
 
 @dataclass
+class FleetDigestRemovedModule:
+    module_name: str
+    repo_root: str
+    previous_total: int
+
+
+@dataclass
 class FleetDigest:
     window_start: datetime
     new_modules: list[tuple[int, str]] = field(default_factory=list)
     changed_modules: list[FleetDigestModuleChange] = field(default_factory=list)
+    removed_modules: list[FleetDigestRemovedModule] = field(default_factory=list)
     total_delta: int = 0
     # module_id -> repo_root, filled only when several stores are scanned: the
     # same module name can then stand for two different modules.
@@ -42,6 +50,11 @@ async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> Fle
     are "touched" this week -- a module with no activity in the window is
     silent, by construction, even though it still has a `latest_overall`
     entry from some earlier pass.
+
+    A removed module has no snapshots any more, only its ModuleRemoval row. One
+    first scanned inside the window is left out: the last digest didn't have it
+    either. One that is back in the catalog isn't listed as removed, but its old
+    findings still count against the new ones in `total_delta`.
     """
     rows = (
         await session.execute(
@@ -102,10 +115,29 @@ async def get_fleet_digest(session: AsyncSession, window_start: datetime) -> Fle
             )
     changed_modules.sort(key=lambda change: change.module_name)
 
+    removals = (
+        await session.execute(
+            select(ModuleRemoval, Module.id)
+            .outerjoin(
+                Module, (Module.repo_root == ModuleRemoval.repo_root) & (Module.name == ModuleRemoval.module_name)
+            )
+            .where(ModuleRemoval.removed_at >= window_start, ModuleRemoval.known_since < window_start)
+            .order_by(ModuleRemoval.module_name)
+        )
+    ).all()
+    total_delta -= sum(removal.total_findings for removal, _current_id in removals)
+    removed_modules = [
+        FleetDigestRemovedModule(removal.module_name, removal.repo_root, removal.total_findings)
+        for removal, current_id in removals
+        if current_id is None
+    ]
+    all_stores = {*stores.values(), *(removed.repo_root for removed in removed_modules)}
+
     return FleetDigest(
         window_start=window_start,
         new_modules=new_modules,
         changed_modules=changed_modules,
+        removed_modules=removed_modules,
         total_delta=total_delta,
-        stores=stores if len(set(stores.values())) > 1 else {},
+        stores=stores if len(all_stores) > 1 else {},
     )

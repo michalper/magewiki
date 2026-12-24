@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.scanner.digest import send_fleet_digest
-from app.search.fleet_digest import FleetDigest, FleetDigestModuleChange
+from app.search.fleet_digest import FleetDigest, FleetDigestModuleChange, FleetDigestRemovedModule
 
 WINDOW_START = datetime(2026, 11, 21, tzinfo=UTC)
 
@@ -178,3 +178,26 @@ async def test_the_text_names_the_store_when_there_are_several(monkeypatch):
 
     assert "- Vendor_New (/shops/b): newly scanned" in client.posted_json["text"]
     assert "- Vendor_Module (/shops/a): 1→3 findings" in client.posted_json["text"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("stores", "name"), [({}, "Vendor_Gone"), ({1: "/shops/a"}, "Vendor_Gone (/shops/b)")])
+async def test_a_removed_module_is_reported(monkeypatch, stores, name):
+    client = _FakeAsyncClient()
+    monkeypatch.setattr("app.scanner.digest.httpx.AsyncClient", lambda *a, **k: client)
+    digest = FleetDigest(
+        window_start=WINDOW_START,
+        removed_modules=[FleetDigestRemovedModule("Vendor_Gone", "/shops/b", 3)],
+        total_delta=-3,
+        stores=stores,
+    )
+
+    await send_fleet_digest("https://example.com/webhook", digest)
+
+    assert client.posted_json["removed_modules"] == [
+        {"module_name": "Vendor_Gone", "repo_root": "/shops/b", "previous_total": 3}
+    ]
+    assert client.posted_json["text"].splitlines()[1:] == [
+        f"- {name}: removed, had 3 findings",
+        "Fleet-wide finding delta: -3",
+    ]

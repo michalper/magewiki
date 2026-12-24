@@ -2,9 +2,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select, update
 
-from app.models import Module, ModuleHistorySnapshot
+from app.models import Module, ModuleHistorySnapshot, ModuleRemoval
+from app.scanner.orchestrator import scan_repository
 from app.search.fleet_digest import get_fleet_digest
 
 # get_fleet_digest is deliberately fleet-wide (no repo_root filter), and
@@ -139,4 +140,63 @@ async def test_the_digest_knows_the_store_of_each_module_once_there_are_several(
     assert [digest.stores[module.id] for module in modules] == [module.repo_root for module in modules]
 
     await db_session.execute(delete(Module).where(Module.id.in_([module.id for module in modules])))
+    await db_session.commit()
+
+
+def _write_module(root, name: str) -> None:
+    etc = root / "app/code/Vendor" / name / "etc"
+    etc.mkdir(parents=True)
+    (etc / "module.xml").write_text(f'<?xml version="1.0"?><config><module name="Vendor_{name}"/></config>')
+
+
+@pytest.mark.asyncio
+async def test_a_module_deleted_from_disk_is_a_removed_module(db_session, tmp_path):
+    _write_module(tmp_path, "Kept")
+    _write_module(tmp_path, "Gone")
+    _write_module(tmp_path, "ShortLived")
+    repo_root = str(tmp_path.resolve())
+    await scan_repository(repo_root, db_session)
+    # All but ShortLived have been in the catalog for a while, Gone with 3 findings.
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    old = select(Module.id).where(Module.repo_root == repo_root, Module.name != "Vendor_ShortLived")
+    gone = select(Module.id).where(Module.repo_root == repo_root, Module.name == "Vendor_Gone")
+    await db_session.execute(update(Module).where(Module.id.in_(old)).values(created_at=long_ago))
+    await db_session.execute(
+        update(ModuleHistorySnapshot).where(ModuleHistorySnapshot.module_id.in_(old)).values(scanned_at=long_ago)
+    )
+    await db_session.execute(
+        update(ModuleHistorySnapshot)
+        .where(ModuleHistorySnapshot.module_id.in_(gone))
+        .values(finding_counts={"phpstan_error": 2, "missing_acl": 1})
+    )
+    await db_session.commit()
+    window_start = datetime.now(UTC) - timedelta(days=7)
+    short_lived = await db_session.scalar(
+        select(ModuleHistorySnapshot.finding_counts)
+        .join(Module)
+        .where(Module.repo_root == repo_root, Module.name == "Vendor_ShortLived")
+    )
+    before = await get_fleet_digest(db_session, window_start)
+
+    for name in ("Gone", "ShortLived"):
+        (tmp_path / "app/code/Vendor" / name / "etc/module.xml").unlink()
+    await scan_repository(repo_root, db_session)
+    after = await get_fleet_digest(db_session, window_start)
+
+    assert [(r.module_name, r.previous_total) for r in after.removed_modules if r.repo_root == repo_root] == [
+        ("Vendor_Gone", 3)
+    ]
+    assert after.total_delta == before.total_delta - 3 - sum(short_lived.values())
+
+    # Put back: not removed any more, and only the difference counts.
+    (tmp_path / "app/code/Vendor/Gone/etc/module.xml").write_text(
+        '<?xml version="1.0"?><config><module name="Vendor_Gone"/></config>'
+    )
+    await scan_repository(repo_root, db_session)
+    back = await get_fleet_digest(db_session, window_start)
+    assert all(r.repo_root != repo_root for r in back.removed_modules)
+    assert "Vendor_Gone" in [name for _id, name in back.new_modules]
+
+    await db_session.execute(delete(Module).where(Module.repo_root == repo_root))
+    await db_session.execute(delete(ModuleRemoval).where(ModuleRemoval.repo_root == repo_root))
     await db_session.commit()
