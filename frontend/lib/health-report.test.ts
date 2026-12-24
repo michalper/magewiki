@@ -27,6 +27,7 @@ function module(overrides: Partial<ModuleSummary> = {}): ModuleSummary {
     phpunit_tests_failed: null,
     phpunit_coverage_percent: null,
     finding_counts: {},
+    php_checks_not_run: [],
     ...overrides,
   };
 }

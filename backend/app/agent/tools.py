@@ -96,6 +96,7 @@ async def search_modules(session: AsyncSession, query: str, limit: int = 10) -> 
                 "semantic_rank": r.semantic_rank,
                 "keyword_rank": r.keyword_rank,
                 "identifier_rank": r.identifier_rank,
+                **({"same_text_in_other_stores": r.other_repo_roots} if r.other_repo_roots else {}),
             }
             for r in results
         ]

@@ -491,7 +491,7 @@ jobs:
       # Load the same three images docker-build already built once (this
       # job's own `needs:`) and tag them :dev to match what k8s/base's
       # manifests reference -- see
-      # k8s/base/{api,worker,web,php-analyzer,migrate-job}.yaml.
+      # k8s/base/{api,worker,web,php-analyzer}.yaml.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: docker-image-*
@@ -516,13 +516,21 @@ jobs:
       # same bar README's own manual recipe checks.
       - run: cp k8s/base/.env.k8s.example k8s/base/.env.k8s
       - run: kubectl apply -k k8s/overlays/kind
-      - run: kubectl wait --for=condition=complete job/migrate -n magewiki --timeout=120s
-      - run: kubectl rollout restart deployment/api deployment/worker -n magewiki
       - run: kubectl wait --for=condition=available deployment/api deployment/worker deployment/web deployment/php-analyzer -n magewiki --timeout=120s
       - name: curl api and web through the kind NodePort mapping
         run: |
           timeout 60 bash -c 'until curl -sf http://localhost:8080/health > /dev/null; do sleep 2; done'
           timeout 60 bash -c 'until curl -sf http://localhost:3080/modules > /dev/null; do sleep 2; done'
+      - name: the scan CronJob works, also with an access token
+        run: |
+          kubectl create job --from=cronjob/scan-demo-store scan-without-token -n magewiki
+          kubectl wait --for=condition=complete job/scan-without-token -n magewiki --timeout=120s
+          sed -i 's/^WRITE_ACCESS_TOKEN=.*/WRITE_ACCESS_TOKEN=ci-access-token-0123/' k8s/base/.env.k8s
+          kubectl apply -k k8s/overlays/kind
+          kubectl rollout status deployment/api -n magewiki --timeout=120s
+          kubectl create job --from=cronjob/scan-demo-store scan-with-token -n magewiki
+          kubectl wait --for=condition=complete job/scan-with-token -n magewiki --timeout=120s
+          curl -sf http://localhost:8080/modules | grep Vendor_Module
       - if: failure()
         run: |
           kubectl get pods -n magewiki -o wide

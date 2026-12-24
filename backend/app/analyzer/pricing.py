@@ -45,3 +45,14 @@ def resolve_llm_cost(response: Any, model: str, tokens_in: int, tokens_out: int)
     if cost is None or cost < 0:
         cost = compute_cost_usd(model, tokens_in, tokens_out)
     return cost
+
+
+def estimate_cost_usd(model: str, tokens_in: int, tokens_out: int) -> Decimal:
+    """The cost of a call whose response never arrived in full, from token counts."""
+    try:
+        cost_in, cost_out = litellm.cost_per_token(
+            model=model, prompt_tokens=tokens_in, completion_tokens=tokens_out
+        )
+    except Exception:  # noqa: BLE001 - litellm raises for a model it has no price for
+        return compute_cost_usd(model, tokens_in, tokens_out)
+    return Decimal(str(cost_in + cost_out))

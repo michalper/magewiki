@@ -37,6 +37,18 @@ test("KPI tiles show real, non-zero counts from the seeded scan", async ({ page 
   await expect(testsTile.getByText(/\d+%/)).toBeVisible();
 });
 
+test("missing PHP checks are pointed out above the numbers", async ({ page }) => {
+  await page.route("**/modules", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { modules: { php_checks_not_run: string[] }[] };
+    body.modules[0].php_checks_not_run = ["phpstan"];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/stats");
+
+  await expect(page.getByText(/PHP checks are incomplete for [1-9]\d* of \d+ modules/)).toBeVisible();
+});
+
 test("the fleet-trend chart renders real history from the seeded scan, not its empty state", async ({
   page,
 }) => {
