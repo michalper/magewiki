@@ -124,14 +124,20 @@ def is_safe_to_read(path: Path) -> bool:
     return not path.is_symlink()
 
 
-def walk_module_source_files(module_root: Path) -> list[Path]:
+def walk_module_source_files(module_root: Path, unreadable: list[str] | None = None) -> list[Path]:
     """List all .php/.phtml files under a module root, excluding nested vendor/ and
     .git. Used for both per-file hashing/LLM analysis (hashing.py) and PHP class
     cataloging (php_classes.py) — .phtml templates have no top-level class to
     extract, so tree-sitter just finds zero classes for them there, harmlessly.
+    Folders that can't be read are left out and added to `unreadable`.
     """
     source_files: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(module_root, topdown=True):
+
+    def note_unreadable(error: OSError) -> None:
+        if unreadable is not None:
+            unreadable.append(os.path.relpath(error.filename, module_root))
+
+    for dirpath, dirnames, filenames in os.walk(module_root, topdown=True, onerror=note_unreadable):
         # Hidden directories (.git, .idea, .claude/worktrees/...) are tooling,
         # never module code -- and an agent worktree is a full copy of the
         # module, so reading it duplicated every class and sent every copy to
@@ -145,7 +151,7 @@ def walk_module_source_files(module_root: Path) -> list[Path]:
     return source_files
 
 
-def read_module_source_files(module_root: Path) -> dict[str, bytes]:
+def read_module_source_files(module_root: Path, unreadable: list[str] | None = None) -> dict[str, bytes]:
     """Reads every .php/.phtml file's bytes exactly once, keyed by relative
     path -- shared by hashing.py's compute_module_file_hashes and
     php_classes.py's catalog_module_classes so each file is read from disk
@@ -155,7 +161,7 @@ def read_module_source_files(module_root: Path) -> dict[str, bytes]:
     unlikely) is skipped rather than raising and aborting the whole module.
     """
     sources: dict[str, bytes] = {}
-    for path in walk_module_source_files(module_root):
+    for path in walk_module_source_files(module_root, unreadable):
         try:
             sources[str(path.relative_to(module_root))] = path.read_bytes()
         except OSError:
