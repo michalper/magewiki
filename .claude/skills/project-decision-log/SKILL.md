@@ -5241,6 +5241,13 @@ parser expected and not the shape Magento writes.
 - **PHP syntax trees are walked without recursion**; generated code nests deeper
   than Python's recursion limit.
 
+**`magento-core.stub` only without a real Magento (recorded 2026-12-23):** PHPStan
+takes a `scanFiles` class over the autoloaded one, so the stub's empty classes
+replaced the real ones in every full store. Most findings were false (434 → 227
+on `Magento_Newsletter`, 943 → 173 on `Ordo_Automation`) and real ones were hidden.
+The stub is still used when there is no Magento next to the module, or when its
+autoloader can't be loaded. Migration 0060 re-checks every module once.
+
 **Services restart by themselves (recorded 2026-12-23):** every long-running
 service in `docker-compose.yml` has `restart: unless-stopped`. arq exits when it
 loses Redis, so a short Redis restart used to end the worker for good while
@@ -5260,6 +5267,17 @@ loses Redis, so a short Redis restart used to end the worker for good while
 result on the Modules page lists the scan's warnings, and Stats says for how many
 modules the PHP checks are incomplete. Before, only the page of a single module
 said so, and a scan without the PHP sidecar looked like a store without problems.
+
+**A scan survives leaving the Modules page (recorded 2026-12-24):** the page used
+to abort its scan on unmount, so the store lock wasn't held for nobody. With
+`cacheComponents` Next only hides a visited page and keeps its state, so this
+cancelled the scan of a user who looked at another page and left the button on
+"Scanning..." for good. The stream now runs on; closing the tab still ends it.
+
+**Job locks are renewed, not long (recorded 2026-12-24):** arq locks every running
+job for the longest timeout of any job. With the 4-hour scan timeout, all jobs of a
+killed worker waited 4 hours and `resume-stuck` re-queued them without effect. The
+worker now locks a job for 5 minutes and renews the lock while the job runs.
 
 **Class names lose their leading backslash when read (recorded 2026-12-24):**
 `di.xml` and `events.xml` may say `\Vendor\Thing`, and Magento drops the slash.

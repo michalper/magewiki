@@ -48,6 +48,36 @@ test("the warnings of a finished scan are listed", async ({ page }) => {
   await expect(page.getByText("PHP checks (phpstan) gave no result for 1 module(s): Vendor_Module.")).toBeVisible();
 });
 
+test("a scan keeps running while the user looks at another page", async ({ page }) => {
+  // Held back until the user has left the page and returned.
+  let finishScan = () => {};
+  const finished = new Promise<void>((resolve) => (finishScan = resolve));
+  const result = {
+    repository: "/store", duration_seconds: 1, modules_found: 1, modules_created: 1, modules_updated: 0,
+    classes_total: 0, plugins_total: 0, observers_total: 0, tasks_enqueued: 0, warnings: [], modules: [],
+    stores_scanned: 1,
+  };
+  await page.route("**/scan/stream", async (route) => {
+    await finished;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: done\ndata: ${JSON.stringify({ result })}\n\n`,
+    });
+  });
+
+  await page.goto("/modules");
+  await page.getByLabel("Path to scan").fill("/store");
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+  await page.getByRole("link", { name: "Stats" }).click();
+  await expect(page.getByRole("heading", { name: "Stats" })).toBeVisible();
+  await page.getByRole("link", { name: "Modules", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Scanning..." })).toBeVisible();
+
+  finishScan();
+  await expect(page.getByText("Found 1 modules (1 created, 0 updated)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Scan", exact: true })).toBeEnabled();
+});
+
 test("scanning a path outside the configured scan roots shows the real error", async ({ page }) => {
   await page.goto("/modules");
   await page.getByLabel("Path to scan").fill("/this/path/does/not/exist");
