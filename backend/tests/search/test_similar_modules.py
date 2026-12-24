@@ -2,6 +2,8 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+import pytest_asyncio
+from sqlalchemy import delete
 
 from app.models import Chunk, Module
 from app.search.similar_modules import find_duplicate_module_pairs, find_similar_modules
@@ -201,3 +203,36 @@ async def test_duplicate_pairs_drops_below_threshold_pairs(db_session):
     results = await find_duplicate_module_pairs(db_session, min_similarity=0.5)
 
     assert not any({p.module_a_id, p.module_b_id} == {a.id, b.id} for p in results)
+
+
+@pytest_asyncio.fixture
+async def copies(db_session):
+    """The modules "Target" and "Other" in store "a" and store "b", all with the same embedding."""
+    suffix = uuid.uuid4().hex[:8]
+    embedding = _vector({_base_dim(suffix): 1.0})
+    ids = {}
+    for store in ("a", "b"):
+        for name in ("Target", "Other"):
+            module = await _make_module(db_session, f"{suffix}-{store}", name=f"{name}_{suffix}")
+            await _add_module_chunk(db_session, module, embedding)
+            ids[name, store] = module.id
+    await db_session.commit()
+    yield ids
+    await db_session.execute(delete(Module).where(Module.id.in_(ids.values())))
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_module_in_two_stores_is_listed_once_as_the_copy_from_the_same_store(db_session, copies):
+    for store in ("a", "b"):
+        results = await find_similar_modules(db_session, copies["Target", store], min_similarity=0.99)
+        assert [r.module_id for r in results if r.module_id in copies.values()] == [copies["Other", store]]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_pairs_lists_a_pair_present_in_two_stores_once(db_session, copies):
+    pairs = await find_duplicate_module_pairs(db_session, min_similarity=0.99, limit=1000)
+
+    mine = [(p.module_a_id, p.module_b_id) for p in pairs if p.module_a_id in copies.values()]
+    assert len(mine) == 1
+    assert mine[0] in {(copies["Other", store], copies["Target", store]) for store in ("a", "b")}

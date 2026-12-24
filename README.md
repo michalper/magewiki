@@ -95,8 +95,10 @@ whose files actually changed, so ongoing cost is far lower than a backfill).
 `LLM_MONTHLY_BUDGET_USD` is a hard safety cap, not just an estimate: every AI
 call checks spend-so-far first, and once the cap is hit, affected modules move
 to a `paused_budget` state (visible on the Modules page) instead of silently
-continuing to spend — see `CLAUDE.md`'s "Scan, cron, and cost control" for how
-it's enforced and how to resume paused modules once you raise it.
+continuing to spend. They continue by themselves within 10 minutes once there is
+budget again: at the start of the next month, or after you raise the limit in
+`.env` and run `make up`. See `CLAUDE.md`'s "Scan, cron, and cost control" for
+how the cap is enforced.
 
 ## Running fully local — $0, no subscription, no Claude
 
@@ -478,8 +480,7 @@ just for tests.
 ## Kubernetes (local)
 
 Plain Kustomize manifests (no Helm) in `k8s/`: `base/` has the full workload set
-(Postgres, Redis, api, worker, web, php-analyzer, a one-shot migration `Job`, and a
-`CronJob` that scans the committed `tests/fixtures/demo-store` fixture nightly —
+(Postgres, Redis, api, worker, web, php-analyzer, and a `CronJob` that scans the committed `tests/fixtures/demo-store` fixture nightly —
 additive to the app's own internal ARQ cron in the worker process);
 `overlays/kind/` patches the api/web Services to `NodePort` for local access
 and provides the `kind` cluster's port mapping.
@@ -498,13 +499,15 @@ kind load docker-image magewiki-php-analyzer:dev --name magewiki
 cp k8s/base/.env.k8s.example k8s/base/.env.k8s   # fill in; gitignored
 
 kubectl apply -k k8s/overlays/kind
-kubectl wait --for=condition=complete job/migrate -n magewiki --timeout=120s
-kubectl rollout restart deployment/api deployment/worker -n magewiki
 kubectl wait --for=condition=available deployment/api deployment/worker deployment/web deployment/php-analyzer -n magewiki --timeout=120s
 ```
 
 - API: <http://localhost:8080/health> — Web UI: <http://localhost:3080>
 - Trigger the scan CronJob on demand: `kubectl create job --from=cronjob/scan-demo-store manual-test -n magewiki`
+- Upgrade: build and load the images again, then `kubectl apply -k k8s/overlays/kind` and
+  `kubectl rollout restart deployment/api deployment/worker deployment/web deployment/php-analyzer -n magewiki`.
+  The api pod migrates the
+  database before it starts.
 - Teardown: `kind delete cluster --name magewiki`
 
 ## Author

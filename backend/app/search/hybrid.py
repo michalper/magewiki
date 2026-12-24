@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -89,10 +89,30 @@ fused AS (
            MAX(rnk) FILTER (WHERE signal = 'identifier') AS identifier_rank
     FROM combined
     GROUP BY chunk_id
+),
+unique_chunks AS (
+    -- The same text of a module installed in several stores is one result.
+    SELECT DISTINCT ON (COALESCE(m.composer_name, m.name), c.chunk_type, c.relative_path, c.text) f.*
+    FROM fused f
+    JOIN chunks c ON c.id = f.chunk_id
+    JOIN modules m ON m.id = c.module_id
+    ORDER BY COALESCE(m.composer_name, m.name), c.chunk_type, c.relative_path, c.text,
+             f.rrf_score DESC, f.chunk_id
 )
 SELECT c.id, c.chunk_type, c.module_id, m.name AS module_name, c.relative_path, c.text,
-       f.rrf_score, f.semantic_rank, f.keyword_rank, f.identifier_rank
-FROM fused f
+       f.rrf_score, f.semantic_rank, f.keyword_rank, f.identifier_rank,
+       ARRAY(
+           SELECT DISTINCT m2.repo_root
+           FROM modules m2
+           JOIN chunks c2 ON c2.module_id = m2.id
+           WHERE COALESCE(m2.composer_name, m2.name) = COALESCE(m.composer_name, m.name)
+             AND m2.repo_root != m.repo_root
+             AND c2.chunk_type = c.chunk_type
+             AND c2.relative_path IS NOT DISTINCT FROM c.relative_path
+             AND c2.text = c.text
+           ORDER BY m2.repo_root
+       ) AS other_repo_roots
+FROM unique_chunks f
 JOIN chunks c ON c.id = f.chunk_id
 JOIN modules m ON m.id = c.module_id
 ORDER BY f.rrf_score DESC
@@ -118,6 +138,8 @@ class SearchResult:
     semantic_rank: int | None = None
     keyword_rank: int | None = None
     identifier_rank: int | None = None
+    # The other stores that have this exact text in the same module.
+    other_repo_roots: list[str] = field(default_factory=list)
 
 
 async def hybrid_search(
@@ -159,6 +181,7 @@ async def hybrid_search(
             semantic_rank=row.semantic_rank,
             keyword_rank=row.keyword_rank,
             identifier_rank=row.identifier_rank,
+            other_repo_roots=row.other_repo_roots,
         )
         for row in rows
     ]

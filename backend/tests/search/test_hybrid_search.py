@@ -426,3 +426,27 @@ async def test_each_signal_surfaces_its_own_rank_independently(db_session, monke
 
     await db_session.execute(delete(Module).where(Module.id == module.id))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_the_same_text_in_two_stores_is_one_result_that_names_the_other_store(db_session, monkeypatch):
+    async def fake_embed_query_text(text, **kwargs):
+        return _vector({1500: 1.0})
+
+    monkeypatch.setattr("app.search.hybrid.embed_query_text", fake_embed_query_text)
+    suffix = uuid.uuid4().hex[:8]
+    name = f"Vendor_Copied{suffix}"
+    for store, content in (("a", "same text"), ("b", "same text"), ("c", "changed text")):
+        module = await _make_module(db_session, f"{suffix}-{store}", name=name)
+        db_session.add(
+            Chunk(module_id=module.id, chunk_type="module", content_hash=f"{suffix}-{store}", text=content,
+                  embedding=_vector({1500: 1.0}))
+        )
+    await db_session.commit()
+
+    results = [r for r in await hybrid_search(db_session, name, limit=10) if r.module_name == name]
+
+    assert sorted((r.text, len(r.other_repo_roots)) for r in results) == [("changed text", 0), ("same text", 1)]
+
+    await db_session.execute(delete(Module).where(Module.name == name))
+    await db_session.commit()

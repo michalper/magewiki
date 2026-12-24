@@ -141,7 +141,7 @@ export default function ReposPage() {
                 </span>
                 <span>Last scanned {new Date(repo.last_scanned_at).toLocaleString()}</span>
               </div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <QualityBadges findingCounts={repo.finding_counts} />
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <Button
