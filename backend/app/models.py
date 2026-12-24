@@ -96,6 +96,9 @@ class Module(Base):
     # were due. Their findings may be missing or out of date; the next scan runs
     # them again even if the module hasn't changed.
     php_checks_not_run: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # Hash of the module's own phpcs rules, NULL without any. A change makes phpcs
+    # run again although no PHP file changed.
+    phpcs_rules_hash: Mapped[str | None] = mapped_column(Text)
 
     dependencies: Mapped[list["ModuleDependency"]] = relationship(
         back_populates="module", cascade="all, delete-orphan"

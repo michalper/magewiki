@@ -5341,6 +5341,11 @@ stores in `same_text_in_other_stores`; a changed copy stays a separate result. S
 modules and duplicate pairs count a module once, and prefer the copy from the same
 store. Before, three stores left a third of the results for different content.
 
+**A change of a module's own phpcs rules runs phpcs again (recorded 2026-12-24):**
+`modules.phpcs_rules_hash` remembers the rules file. It isn't one of the hashed files,
+because each of those costs an AI analysis when it changes. Rules in another file that
+the module's file refers to aren't followed.
+
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
 - **PhpMetrics gets a list of files, not a directory.** In a directory it skips every

@@ -102,7 +102,12 @@ from app.scanner.extension_attribute_conflicts import (
 from app.scanner.extension_attributes_xml import parse_extension_attributes_xml
 from app.scanner.graphql_conflicts import GraphQlFieldRow, detect_graphql_field_conflicts
 from app.scanner.graphql_schema import parse_graphql_schema
-from app.scanner.hashing import aggregate_hash, compute_module_file_hashes, diff_file_hashes
+from app.scanner.hashing import (
+    aggregate_hash,
+    compute_module_file_hashes,
+    diff_file_hashes,
+    phpcs_rules_hash,
+)
 from app.scanner.history import write_history_snapshots
 from app.scanner.indexer_conflicts import IndexerRow, detect_indexer_conflicts
 from app.scanner.indexer_xml import parse_indexer_xml
@@ -1641,6 +1646,10 @@ async def _persist_module(
     # An unchanged module's PHP findings are kept as they are, except for tools
     # that gave no result last time: those are due again.
     php_tools = set(module.php_checks_not_run) if skip_file_hash_dependent_checks else set(PHP_TOOL_CHECK_TYPES)
+    rules_hash = phpcs_rules_hash(pm.discovered.root)
+    if rules_hash != module.phpcs_rules_hash:
+        php_tools.add("phpcs")
+        module.phpcs_rules_hash = rules_hash
 
     async def _php_checks() -> tuple[list[QualityFinding], TestExecutionResult, list[str]]:
         if not php_tools:
