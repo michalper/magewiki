@@ -5296,3 +5296,9 @@ class names use `class_attribute()`. Existing rows are corrected by the next sca
   `failed` ones stay with the nightly retry, which is limited.
 - **AI jobs time out by themselves, after 30 minutes.** arq's timeout (5 minutes
   before) cancels a job exactly like a worker shutdown, so no error was recorded.
+
+**Copies of a module in several stores are one search result (recorded 2026-12-24):**
+the same text of the same module is returned once by `hybrid_search`, with the other
+stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
+modules and duplicate pairs count a module once, and prefer the copy from the same
+store. Before, three stores left a third of the results for different content.
