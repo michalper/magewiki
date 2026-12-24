@@ -81,3 +81,26 @@ def test_parse_graphql_schema_ignores_a_non_resolver_directive_and_a_non_object_
 
     assert len(entries) == 1
     assert entries[0].resolver_class is None
+
+
+def test_parse_graphql_schema_reads_the_old_spelling_magento_uses(tmp_path: Path):
+    schema = tmp_path / "schema.graphqls"
+    schema.write_text(
+        """
+type Query {
+}
+enum PriceAdjustmentCodesEnum @doc(description: "deprecated") {
+    # nothing left
+}
+type SimpleProduct implements ProductInterface, RoutableInterface,
+    PhysicalProductInterface @doc(description: "A simple, plain product") {
+    weight(filter: Filter = {}): Float
+}
+type OrderItem implements OrderItemInterface {
+}
+type Swatch implements A, B
+type Mutation { addToCart(id: Int): Cart @resolver(class: "Vendor\\\\Add") }
+"""
+    )
+    fields = [(f.type_name, f.field_name, f.resolver_class) for f in parse_graphql_schema(schema)]
+    assert fields == [("SimpleProduct", "weight", None), ("Mutation", "addToCart", "Vendor\\Add")]

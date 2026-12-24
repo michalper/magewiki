@@ -5460,4 +5460,8 @@ an excluded path as a pattern, so in such a store they also analysed each module
 vendor/ and Test/. The special characters now become "any one character" in the patterns.
 Migration 0066 runs the three tools once more there.
 
-
+**GraphQL schemas in the old spelling (recorded 2026-12-24):** `implements A, B` and types
+with an empty body are valid for Magento but not for graphql-core, which then rejects the
+whole file. 12 of 50 real schemas, among them catalog, cart and orders, had no GraphQL
+facts at all. Both spellings are rewritten before parsing; a file that still can't be read
+is logged.
