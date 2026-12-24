@@ -18,3 +18,14 @@ test("the built app boots and serves the Modules page", async ({ page }) => {
   // header otherwise substring-matches "Scan" too.
   await expect(page.getByRole("button", { name: "Scan", exact: true })).toBeVisible();
 });
+
+
+test("the header notices that the API went down", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/settings");
+  await expect(page.getByText("API online")).toBeVisible();
+
+  await page.route("**/health", (route) => route.abort());
+  await page.clock.runFor(31_000);
+  await expect(page.getByText("API unreachable")).toBeVisible();
+});

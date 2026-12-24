@@ -11,6 +11,13 @@ from app.models import Module, PhpClass
 _GENERATED_SUFFIXES = ("Factory", "\\Proxy")
 
 
+# Tests may bring their own stand-ins for classes of other modules (Klaviyo's Test/
+# has 78 for Magento core), so a class there neither belongs to the module nor
+# makes it depend on anything. Only at the module's root: Controller/Adminhtml/Test/
+# is ordinary code.
+NOT_TEST_CODE = PhpClass.file_path.op("!~*")(r"^(dev/)?tests?/")
+
+
 def generated_variants(fqcn: str) -> list[str]:
     return [fqcn + suffix for suffix in _GENERATED_SUFFIXES]
 
@@ -43,7 +50,7 @@ async def load_class_owners(session: AsyncSession, repo_root: str) -> dict[str, 
         await session.execute(
             select(PhpClass.fqcn, PhpClass.module_id)
             .join(Module, Module.id == PhpClass.module_id)
-            .where(Module.repo_root == repo_root)
+            .where(Module.repo_root == repo_root, NOT_TEST_CODE)
         )
     ).all()
     return build_class_owners([(fqcn, module_id) for fqcn, module_id in rows])
@@ -78,6 +85,7 @@ async def find_direct_code_dependents(session: AsyncSession, module: Module) -> 
             .where(
                 Module.repo_root == module.repo_root,
                 PhpClass.module_id != module.id,
+                NOT_TEST_CODE,
                 PhpClass.constructor_dependencies.overlap(targets),
             )
             .order_by(Module.name, PhpClass.fqcn)

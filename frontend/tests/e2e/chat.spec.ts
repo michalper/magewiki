@@ -9,7 +9,7 @@ test("sending a question shows it immediately and resolves to a real response", 
 
   const input = page.getByLabel("Chat message");
   await input.fill("Do we have a Klaviyo integration?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await input.press("Enter");
 
   await expect(page.getByText("Do we have a Klaviyo integration?")).toBeVisible();
   // Thinking... while the request is in flight.
@@ -23,6 +23,8 @@ test("sending a question shows it immediately and resolves to a real response", 
   // meaningful here than mocking a fake answer would be.
   await expect(page.getByText("The AI provider needs a correct API key.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+  // The next question can be typed without clicking the input again.
+  await expect(input).toBeFocused();
 });
 
 test("the PM/Dev audience toggle switches the selected mode", async ({ page }) => {
@@ -44,4 +46,30 @@ test("the PM/Dev audience toggle switches the selected mode", async ({ page }) =
 
   await expect(pmButton).toHaveClass(/bg-primary/);
   await expect(devButton).not.toHaveClass(/bg-primary/);
+});
+
+
+test("a failed answer isn't sent back with the next question", async ({ page }) => {
+  const sent: string[][] = [];
+  await page.route("**/chat", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    const { messages } = route.request().postDataJSON() as { messages: { content: string }[] };
+    sent.push(messages.map((m) => m.content));
+    await route.fulfill({
+      contentType: "text/event-stream",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: 'event: error\ndata: {"detail": "Provider down."}\n\n',
+    });
+  });
+
+  await page.goto("/chat");
+  for (const [index, question] of ["first", "second"].entries()) {
+    await page.getByLabel("Chat message").fill(question);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Provider down.")).toHaveCount(index + 1);
+  }
+  expect(sent).toEqual([["first"], ["first", "second"]]);
 });

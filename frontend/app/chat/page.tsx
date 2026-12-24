@@ -242,8 +242,10 @@ export default function ChatPage() {
     const question = input.trim();
     if (!question || isStreaming) return;
 
-    const history = [...messages, { role: "user" as const, content: question }];
-    setMessages([...history, { role: "assistant", content: "" }]);
+    const shown = [...messages, { role: "user" as const, content: question }];
+    setMessages([...shown, { role: "assistant", content: "" }]);
+    // An answer that failed has no text, and some AI providers reject an empty message.
+    const history = shown.filter((message) => message.content);
     setInput("");
     lastHistoryRef.current = history;
 
@@ -307,7 +309,6 @@ export default function ChatPage() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask a question about the scanned modules..."
           aria-label="Chat message"
-          disabled={isStreaming}
         />
         <Button type="submit" disabled={isStreaming || !input.trim()}>
           {isStreaming ? "Thinking..." : "Send"}

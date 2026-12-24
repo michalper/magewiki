@@ -291,6 +291,30 @@ describe("ChatPage", () => {
     await waitFor(() => expect(screen.getByText("Monthly LLM budget exceeded.")).toBeInTheDocument());
   });
 
+  it("leaves an answer that failed out of the next question", async () => {
+    streamSseMock.mockImplementationOnce(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
+      onEvent({ event: "error", detail: "Provider down." });
+    });
+    streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
+      onEvent({ event: "token", text: "Yes." });
+    });
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    for (const question of ["first", "second", "third"]) {
+      await user.type(screen.getByLabelText("Chat message"), question);
+      await user.click(screen.getByRole("button", { name: "Send" }));
+    }
+
+    const { messages } = streamSseMock.mock.calls[2][1] as { messages: { role: string; content: string }[] };
+    expect(messages.map((m) => `${m.role}: ${m.content}`)).toEqual([
+      "user: first",
+      "user: second",
+      "assistant: Yes.",
+      "user: third",
+    ]);
+    expect(screen.getByText("Provider down.")).toBeInTheDocument();
+  });
+
   it("shows a generic failure message when the stream rejects", async () => {
     streamSseMock.mockRejectedValue(new Error("network down"));
     const user = userEvent.setup();
@@ -345,12 +369,23 @@ describe("ChatPage", () => {
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(streamSseMock).toHaveBeenCalledTimes(1);
 
-    // The input is disabled while streaming, so submit the form directly
-    // rather than via a (blocked) user click.
+    // The button is disabled while streaming, so submit the form directly.
     const form = screen.getByRole("button", { name: "Thinking..." }).closest("form")!;
     fireEvent.submit(form);
 
     expect(streamSseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the cursor in the input after sending, so the next question can be typed right away", async () => {
+    streamSseMock.mockImplementation(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<ChatPage />);
+
+    await user.type(screen.getByLabelText("Chat message"), "first{Enter}");
+    await user.keyboard("second");
+
+    expect(streamSseMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Chat message")).toHaveValue("second");
   });
 
   it("does not submit a blank question", async () => {
@@ -405,7 +440,7 @@ describe("ChatPage", () => {
     expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
   });
 
-  it("disables the input and shows a thinking state while streaming", async () => {
+  it("disables the button and shows a thinking state while streaming", async () => {
     streamSseMock.mockImplementation(() => new Promise(() => {}));
     const user = userEvent.setup();
     render(<ChatPage />);
@@ -413,7 +448,6 @@ describe("ChatPage", () => {
     await user.type(screen.getByLabelText("Chat message"), "hi");
     await user.click(screen.getByRole("button", { name: "Send" }));
 
-    expect(screen.getByLabelText("Chat message")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Thinking..." })).toBeDisabled();
   });
 });

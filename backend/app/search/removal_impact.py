@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DiPlugin, DiPreference, Module, ModuleDependency, PhpClass
+from app.search.code_dependencies import NOT_TEST_CODE
 
 # Same safety-cap spirit as get_module_dependency_graph's own _MAX_GRAPH_NODES
 # (app/api/routes/modules.py) -- a highly-connected core module could
@@ -70,7 +71,7 @@ async def get_removal_impact(session: AsyncSession, module: Module, max_depth: i
                 observe(discovered, source_module, "depends_on")
 
             own_fqcns = (
-                await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == target_module.id))
+                await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == target_module.id, NOT_TEST_CODE))
             ).all()
             if not own_fqcns:
                 continue
