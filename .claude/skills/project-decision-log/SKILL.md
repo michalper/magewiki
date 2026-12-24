@@ -5466,3 +5466,9 @@ Migration 0066 runs the three tools once more there.
 The parser now collects these switches, and the check leaves such a plugin out in that area,
 or everywhere when it is switched off globally. A `before` and an `after` with the same
 sortOrder are no longer reported: Magento always runs the first one earlier.
+
+**GraphQL schemas in the old spelling (recorded 2026-12-24):** `implements A, B` and types
+with an empty body are valid for Magento but not for graphql-core, which then rejects the
+whole file. 12 of 50 real schemas, among them catalog, cart and orders, had no GraphQL
+facts at all. Both spellings are rewritten before parsing; a file that still can't be read
+is logged.
