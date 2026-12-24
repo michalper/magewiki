@@ -46,7 +46,7 @@ test("missing PHP checks are pointed out above the numbers", async ({ page }) =>
   });
   await page.goto("/stats");
 
-  await expect(page.getByText(/PHP checks are incomplete for [1-9]\d* of \d+ modules/)).toBeVisible();
+  await expect(page.getByText(/PHP checks are waiting for the next scan in [1-9]\d* of \d+ modules/)).toBeVisible();
 });
 
 test("the fleet-trend chart renders real history from the seeded scan, not its empty state", async ({
