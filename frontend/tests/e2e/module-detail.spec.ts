@@ -71,3 +71,26 @@ test("the dependency graph page renders real nodes for the module", async ({ pag
   // legitimately appear in a details panel elsewhere on the page.
   await expect(page.getByTitle("Magento_Sales")).toBeVisible();
 });
+
+
+test("a module page with long class names fits on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const long = "Vendor\\InventoryConfigurableProductAdminUi\\Plugin\\Model\\ResourceModel\\UpdateStockChangedAutoPlugin";
+  await page.route(/\/modules\/\d+$/, async (route) => {
+    if (route.request().resourceType() === "document") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.observers = [{ event_name: "e", observer_name: "o", observer_class: long, area: "global" }];
+    detail.name = long.replaceAll("\\", "_");
+    await route.fulfill({ response, json: detail });
+  });
+
+  await page.goto("/modules");
+  await page.getByRole("link", { name: "Vendor_Module" }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("UpdateStockChangedAutoPlugin");
+  const width = () => page.evaluate(() => document.documentElement.scrollWidth);
+  await expect.poll(width).toBe(390);
+});

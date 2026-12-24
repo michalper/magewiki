@@ -254,7 +254,7 @@ export default function ReposPage() {
             Modules found under more than one repo — a shared in-house module, or the same
             third-party module repeated across the fleet.
           </p>
-          <div className="rounded-2xl bg-card p-2 shadow-sm">
+          <div className="rounded-2xl bg-card p-2 shadow-sm overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-muted-foreground">
@@ -311,7 +311,7 @@ export default function ReposPage() {
             Different modules (not the same vendor/package) whose AI-generated summaries are
             semantically very close — likely doing the same third-party integration twice.
           </p>
-          <div className="rounded-2xl bg-card p-2 shadow-sm">
+          <div className="rounded-2xl bg-card p-2 shadow-sm overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-muted-foreground">

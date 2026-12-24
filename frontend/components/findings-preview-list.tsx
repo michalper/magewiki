@@ -99,7 +99,7 @@ function FindingItem({ finding, moduleId }: { finding: Finding; moduleId?: numbe
     <li className="space-y-0.5">
       <div className="flex items-center gap-2">
         <SeverityBadge severity={finding.severity as Severity}>{finding.severity}</SeverityBadge>
-        <span className="font-mono text-muted-foreground whitespace-nowrap">
+        <span className="min-w-0 font-mono text-muted-foreground wrap-anywhere">
           {finding.file_path}
           {finding.line ? `:${finding.line}` : ""}
         </span>

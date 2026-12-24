@@ -393,7 +393,7 @@ function readmeMarkdownComponents(idByName: Map<string, number>): Components {
     code: (props) => <code className="bg-background/60 rounded px-1 py-0.5 font-mono text-xs" {...props} />,
     table: (props) => (
       <div className="overflow-x-auto mb-3">
-        <table className="text-sm border-collapse" {...props} />
+        <table className="text-sm border-collapse wrap-normal" {...props} />
       </div>
     ),
     th: (props) => (
@@ -495,8 +495,9 @@ export default function ModuleDetailClient({ id }: { id: string }) {
     {/* suppressHydrationWarning: see app/modules/page.tsx's own top-level
         div for the full explanation -- the onboarding wizard's first-visit
         dialog marks this div inert via a direct DOM write Next's
-        hydration-diff otherwise flags as a false mismatch. */}
-    <div className="flex flex-col flex-1 gap-6 p-8 max-w-4xl mx-auto w-full" suppressHydrationWarning>
+        hydration-diff otherwise flags as a false mismatch.
+        wrap-anywhere: class names and paths have no spaces to break at. */}
+    <div className="flex flex-col flex-1 gap-6 p-8 max-w-4xl mx-auto w-full wrap-anywhere" suppressHydrationWarning>
       <Link href="/modules" className="text-sm text-primary hover:underline self-start">
         ← All modules
       </Link>
