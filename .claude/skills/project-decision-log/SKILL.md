@@ -5407,3 +5407,9 @@ an address set in Settings carries the key stored in Settings, or a stand-in, ne
 none: without a key LiteLLM uses the environment's one. The older check on
 `PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
 therefore needs its key entered there too.
+
+**A scan that ends early keeps the cross-module conflicts (recorded 2026-12-24):** each
+module lost its conflict findings when it was saved, and they came back only after the
+last module. Closing the tab in between left a 760-module store with 70 of 1686 until the
+next complete scan. Now each check replaces its own findings at the end
+(`_CROSS_MODULE_CHECK_TYPES`). The scan itself still ends with the tab.

@@ -193,6 +193,34 @@ _FILE_HASH_DEPENDENT_CHECK_TYPES = (
     "phpunit_failure",
 )
 
+# Replaced by _persist_conflict_findings once every module of the store is saved.
+# Until then the old ones stay: a scan that ends early (a closed browser tab) would
+# otherwise leave the store without them until the next complete scan.
+_CROSS_MODULE_CHECK_TYPES = (
+    "acl_resource_conflict",
+    "cache_type_conflict",
+    "circular_dependency",
+    "composer_conflict",
+    "cron_job_conflict",
+    "db_schema_conflict",
+    "email_template_id_conflict",
+    "extension_attribute_type_conflict",
+    "frontname_conflict",
+    "graphql_field_conflict",
+    "indexer_id_conflict",
+    "layout_move_conflict",
+    "layout_removed_element_used",
+    "menu_item_id_conflict",
+    "plugin_conflict",
+    "preference_conflict",
+    "route_id_conflict",
+    "undeclared_dependency",
+    "view_id_conflict",
+    "virtual_type_conflict",
+    "webapi_route_conflict",
+    "widget_id_conflict",
+)
+
 
 @dataclass
 class ModuleScanOutcome:
@@ -1401,7 +1429,9 @@ async def _persist_module(
             await session.execute(
                 delete(ModuleQualityFinding).where(
                     ModuleQualityFinding.module_id == module.id,
-                    ModuleQualityFinding.check_type.notin_(_FILE_HASH_DEPENDENT_CHECK_TYPES),
+                    ModuleQualityFinding.check_type.notin_(
+                        (*_FILE_HASH_DEPENDENT_CHECK_TYPES, *_CROSS_MODULE_CHECK_TYPES)
+                    ),
                 )
             )
         else:
@@ -1411,7 +1441,9 @@ async def _persist_module(
             await session.execute(
                 delete(ModuleQualityFinding).where(
                     ModuleQualityFinding.module_id == module.id,
-                    ModuleQualityFinding.check_type.notin_(PHP_TOOL_CHECK_TYPES.values()),
+                    ModuleQualityFinding.check_type.notin_(
+                        (*PHP_TOOL_CHECK_TYPES.values(), *_CROSS_MODULE_CHECK_TYPES)
+                    ),
                 )
             )
         await session.execute(
