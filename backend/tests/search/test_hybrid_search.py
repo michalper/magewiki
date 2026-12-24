@@ -450,3 +450,39 @@ async def test_the_same_text_in_two_stores_is_one_result_that_names_the_other_st
 
     await db_session.execute(delete(Module).where(Module.name == name))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_class_name_is_found_in_a_long_query_only_while_it_can_be_similar_enough(db_session, monkeypatch):
+    """Names too short for a long query are skipped before the slow comparison.
+    That must not lose a name the comparison would have accepted."""
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, suffix)
+    class_name = f"Quijibo{suffix}Handler"
+    db_session.add_all([
+        PhpClass(module_id=module.id, fqcn=class_name, class_name=class_name, file_path="a.php", kind="class"),
+        Chunk(
+            module_id=module.id, chunk_type="file", relative_path="a.php",
+            content_hash=f"long-{suffix}", text=f"chunk {suffix}", embedding=_vector({}),
+        ),
+    ])
+    await db_session.commit()
+
+    async def _fake_embed(q, **kwargs):
+        return _vector({0: 1.0})
+
+    monkeypatch.setattr("app.search.hybrid.embed_query_text", _fake_embed)
+    padding = [uuid.uuid5(uuid.NAMESPACE_DNS, str(i)).hex for i in range(200)]
+    found = {}
+    for words in (0, 1, 2, 200):
+        query = " ".join([class_name, *padding[:words]])
+        similarity = await db_session.scalar(text("SELECT similarity(:a, :b)"), {"a": class_name, "b": query})
+        results = await hybrid_search(db_session, query, limit=50)
+        ranked = any(r.module_id == module.id and r.identifier_rank for r in results)
+        assert ranked == (similarity > 0.3)
+        found[words] = ranked
+
+    assert found[1] and not found[200]
+
+    await db_session.execute(delete(Module).where(Module.id == module.id))
+    await db_session.commit()

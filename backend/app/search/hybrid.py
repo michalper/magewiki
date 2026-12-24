@@ -35,8 +35,17 @@ identifier_hits AS (
     SELECT pc.module_id, pc.file_path,
            GREATEST(similarity(pc.fqcn, :query_text), similarity(pc.class_name, :query_text)) AS sim
     FROM php_classes pc
-    WHERE similarity(pc.fqcn, :query_text) > :trgm_threshold
-       OR similarity(pc.class_name, :query_text) > :trgm_threshold
+    -- similarity() gets slower with every character of the query: a pasted stack
+    -- trace took 47 s. It is at most (trigrams of the name) / (trigrams of the
+    -- query), and a name has no more trigrams than characters + 1, so a name too
+    -- short to ever reach the threshold is skipped without changing the result.
+    -- CASE, because the planner is free to run the parts of an AND in any order.
+    WHERE CASE
+        WHEN length(pc.fqcn) + 1 > :trgm_threshold * (SELECT cardinality(show_trgm(:query_text)))
+        THEN similarity(pc.fqcn, :query_text) > :trgm_threshold
+             OR similarity(pc.class_name, :query_text) > :trgm_threshold
+        ELSE false
+    END
 ),
 identifiers AS (
     -- A module-name hit maps only to that module's own module-level chunk
