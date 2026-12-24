@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     # provider as LLM_MODEL — it reuses LLM_MODEL's api_key/api_base unchanged.
     synthesis_model: str = ""
     llm_monthly_budget_usd: float = 20.0
+    # Assumed for a model that neither LiteLLM nor app/analyzer/pricing.py has a
+    # price for, so that the budget still stops it. 0 for a self-hosted one.
+    llm_unpriced_model_usd_per_mtok: float = 3.0
     anthropic_api_key: str = ""
     embedding_model: str = "openai/text-embedding-3-small"
     # The chunks.embedding pgvector column gets this dimension on every
