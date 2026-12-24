@@ -1127,3 +1127,15 @@ async def test_a_change_of_the_modules_own_phpcs_rules_runs_phpcs_again(
         await scan_repository(repo_root, db_session)
         assert len(asked_for) == 1
         asked_for.clear()
+
+
+@pytest.mark.asyncio
+async def test_a_scan_says_when_github_gave_no_answer(demo_store_path: Path, db_session, monkeypatch):
+    async def fake_check(session, php_constraint, requirements):
+        return None
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_magento_upgrade_readiness", fake_check)
+
+    result = await scan_repository(str(demo_store_path.resolve()), db_session)
+
+    assert any(w.startswith("GitHub gave no answer about the latest Magento release") for w in result.warnings)

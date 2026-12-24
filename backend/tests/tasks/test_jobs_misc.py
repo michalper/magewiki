@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from app.models import Chunk, PhpClass, PhpClassMethod
 from app.scanner.alerts import ALERT_RETRY_SECONDS
+from app.scanner.magento_github import GitHubUnavailableError
 from app.scanner.orchestrator import ScanAlreadyInProgressError
 from app.tasks import jobs as jobs_module
 from app.tasks.jobs import (
@@ -153,3 +154,16 @@ async def test_resend_quality_alert_waits_longer_after_each_failure(monkeypatch)
 
     await resend_quality_alert({"job_try": 4}, {"text": "x"})
     assert posts == [("https://example.com/webhook", {"text": "x"})] * 2
+
+
+@pytest.mark.asyncio
+async def test_refresh_magento_release_cache_survives_an_outage(monkeypatch, caplog):
+    async def _unavailable(session):
+        raise GitHubUnavailableError("boom")
+
+    monkeypatch.setattr(jobs_module, "resolve_latest_release", _unavailable)
+
+    with caplog.at_level("WARNING"):
+        await refresh_magento_release_cache(None)
+
+    assert "could not resolve the latest Magento release" in caplog.text

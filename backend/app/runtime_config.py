@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models import RuntimeLlmConfig
 
-_OLLAMA_PREFIXES = ("ollama/", "ollama_chat/")
+OLLAMA_PREFIXES = ("ollama/", "ollama_chat/")
 
 
 @dataclass
@@ -20,7 +20,7 @@ def _resolve_api_base(override: str | None, model: str) -> str | None:
     the model is routed to Ollama, else None. Shared by resolve_llm_config and
     resolve_embedding_config below, which otherwise duplicate this exact rule.
     """
-    return override or (settings.ollama_base_url if model.startswith(_OLLAMA_PREFIXES) else None) or None
+    return override or (settings.ollama_base_url if model.startswith(OLLAMA_PREFIXES) else None) or None
 
 
 # Sent instead of a key. Without any key LiteLLM falls back to the provider's one

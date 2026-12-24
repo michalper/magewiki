@@ -5340,11 +5340,22 @@ deletes its history too, so the scan leaves a row in `module_removals` (name, st
 last number of findings), pruned after a year like the history. A module that came and
 went within the week isn't listed. Its findings are subtracted from the weekly total.
 
+**A GitHub outage keeps the upgrade findings (recorded 2026-12-24):** `magento_github.py`
+turned every error into "no release", so a scan during an outage deleted all blocking
+upgrade findings and the PR gate passed. It now uses the expired cached answer, like the
+Packagist checks; without one the scan warns, and the upgrade impact page says that
+GitHub didn't answer instead of "not found". It also keeps what it fetched.
+
 **`EMBEDDING_DIMENSIONS` can be changed later (recorded 2026-12-24):** the column was
 only resized by migration `0013`, which has already run by then, so the documented
 switch to a local model left every module failing. `alembic upgrade head` now ends with
 `match_embedding_column`. It drops the chunks, which another model can't use anyway,
 and the worker embeds the modules again; the old vectors stay in `analysis_cache`.
+
+**A model without a known price counts towards the budget (recorded 2026-12-24):** it was
+recorded as $0, so `LLM_MONTHLY_BUDGET_USD` never stopped it. It now counts at
+`LLM_UNPRICED_MODEL_USD_PER_MTOK` (default 3, the input price of a mid-size model).
+Ollama models stay free.
 
 **Copies of a module in several stores are one search result (recorded 2026-12-24):**
 the same text of the same module is returned once by `hybrid_search`, with the other

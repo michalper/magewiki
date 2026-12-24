@@ -3,6 +3,9 @@ from typing import Any
 
 import litellm
 
+from app.config import settings
+from app.runtime_config import OLLAMA_PREFIXES
+
 # Fallback price table, used only when litellm.completion_cost() doesn't return a
 # usable positive number for the configured model (chat or embedding — the same
 # function and table serve both, since embeddings just always have tokens_out=0).
@@ -17,9 +20,13 @@ MODEL_PRICES_USD_PER_MTOK: dict[str, dict[str, Decimal]] = {
 
 
 def compute_cost_usd(model: str, tokens_in: int, tokens_out: int) -> Decimal:
+    if model.startswith(OLLAMA_PREFIXES):
+        return Decimal(0)
     prices = MODEL_PRICES_USD_PER_MTOK.get(model)
     if prices is None:
-        return Decimal(0)
+        # Counted as $0, such a model would never reach the monthly budget.
+        assumed = Decimal(str(settings.llm_unpriced_model_usd_per_mtok))
+        return Decimal(tokens_in + tokens_out) * assumed / Decimal(1_000_000)
     return (Decimal(tokens_in) * prices["input"] + Decimal(tokens_out) * prices["output"]) / Decimal(1_000_000)
 
 

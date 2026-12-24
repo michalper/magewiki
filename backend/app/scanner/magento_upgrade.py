@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.scanner.dto import QualityFinding
 from app.scanner.magento_github import (
+    GitHubUnavailableError,
     fetch_release_component_versions,
     fetch_release_php_constraint,
     resolve_latest_release,
@@ -75,11 +76,20 @@ def compare_against_release(
 
 async def check_magento_upgrade_readiness(
     session: AsyncSession, php_constraint: str | None, requirements: dict[str, str]
-) -> list[QualityFinding]:
-    """Is this module ready for the latest Magento release? Fails open (empty
-    list) on any GitHub HTTP error, matching every other Phase 10/12
-    scanner's convention — a flaky external call never fails the whole scan.
+) -> list[QualityFinding] | None:
+    """Is this module ready for the latest Magento release? None when GitHub gave
+    no answer and none is stored: the module wasn't checked, which the caller must
+    not present as "no problems". A flaky external call never fails the whole scan.
     """
+    try:
+        return await _check_against_latest_release(session, php_constraint, requirements)
+    except GitHubUnavailableError:
+        return None
+
+
+async def _check_against_latest_release(
+    session: AsyncSession, php_constraint: str | None, requirements: dict[str, str]
+) -> list[QualityFinding]:
     tag = await resolve_latest_release(session)
     if tag is None:
         return []

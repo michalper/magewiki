@@ -92,13 +92,16 @@ total — budget accordingly if you enable the override on a large existing
 store rather than a fresh/incremental scan (which only re-synthesizes modules
 whose files actually changed, so ongoing cost is far lower than a backfill).
 
-`LLM_MONTHLY_BUDGET_USD` is a hard safety cap, not just an estimate: every AI
+`LLM_MONTHLY_BUDGET_USD` is a safety cap, not just an estimate: every AI
 call checks spend-so-far first, and once the cap is hit, affected modules move
 to a `paused_budget` state (visible on the Modules page) instead of silently
 continuing to spend. They continue by themselves within 10 minutes once there is
 budget again: at the start of the next month, or after you raise the limit in
 `.env` and run `make up`. See `CLAUDE.md`'s "Scan, cron, and cost control" for
-how the cap is enforced.
+how the cap is enforced. Calls that are already running when the cap is hit still
+finish, so the total can end up slightly above it. A model whose price isn't known is
+counted at an assumed $3 per million tokens; if you run it yourself, set
+`LLM_UNPRICED_MODEL_USD_PER_MTOK=0`.
 
 ## Running fully local — $0, no subscription, no Claude
 
