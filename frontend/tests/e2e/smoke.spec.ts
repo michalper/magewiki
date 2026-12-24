@@ -20,6 +20,17 @@ test("the built app boots and serves the Modules page", async ({ page }) => {
 });
 
 
+test("the header notices that the API went down", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/settings");
+  await expect(page.getByText("API online")).toBeVisible();
+
+  await page.route("**/health", (route) => route.abort());
+  await page.clock.runFor(31_000);
+  await expect(page.getByText("API unreachable")).toBeVisible();
+});
+
+
 test("every page keeps its own tab title after a reload", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("mw-onboarding-dismissed", "true"));
   for (const name of ["Modules", "Repos", "Stats", "Chat", "Settings"]) {

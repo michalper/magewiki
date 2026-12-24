@@ -944,6 +944,8 @@ export interface components {
             finding_counts: {
                 [key: string]: number;
             };
+            /** Last Error */
+            last_error?: string | null;
             /** License */
             license?: string[] | null;
             /** Homepage */

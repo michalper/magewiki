@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Module, ModuleQualityFinding
-from app.scanner.orchestrator import scan_repository_events
+from app.scanner.orchestrator import scan_repository, scan_repository_events
 
 
 def _write_module(module_dir: Path, name: str, requirements: dict[str, str]) -> None:
@@ -85,3 +85,19 @@ async def test_scan_does_not_flag_overlapping_composer_requirements(tmp_path: Pa
         )
     ).all()
     assert findings == []
+
+
+@pytest.mark.asyncio
+async def test_scan_does_not_flag_packages_needed_only_for_development(tmp_path: Path, db_session):
+    for name, version in (("A", "^9.0"), ("B", "^12.0")):
+        module_dir = tmp_path / "app" / "code" / "Vendor" / name
+        _write_module(module_dir, f"Vendor_{name}", {"php": ">=8.1"})
+        (module_dir / "composer.json").write_text(json.dumps({"require-dev": {"phpunit/phpunit": version}}))
+    await scan_repository(str(tmp_path), db_session)
+
+    findings = await db_session.scalars(
+        select(ModuleQualityFinding)
+        .join(Module, Module.id == ModuleQualityFinding.module_id)
+        .where(ModuleQualityFinding.check_type == "composer_conflict", Module.repo_root == str(tmp_path))
+    )
+    assert findings.all() == []
