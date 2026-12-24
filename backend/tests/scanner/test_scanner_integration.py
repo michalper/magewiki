@@ -1195,6 +1195,8 @@ async def test_a_plugin_declared_in_another_module_rebuilds_the_search_index(tmp
     jobs = [call.args for call in pool.enqueue_job.await_args_list if call.args[1] == module.id]
     assert jobs == [("embed_chunks", module.id, module.current_hash)]
 
+
+@pytest.mark.asyncio
 async def test_a_folder_without_read_permission_is_reported_and_the_rest_scanned(tmp_path, db_session):
     module_dir = tmp_path / "app" / "code" / "Vendor" / "A"
     for folder in ("etc", "Model", "Secret"):
