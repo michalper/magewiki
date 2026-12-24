@@ -570,8 +570,9 @@ export default function StatsPage() {
           {/* Without this, tools that never ran look the same as clean code. */}
           {totals.phpChecksIncomplete > 0 && (
             <p className="rounded-2xl bg-card p-3 text-sm shadow-sm">
-              PHP checks are incomplete for {totals.phpChecksIncomplete} of {totals.total} modules, so the
-              numbers below may be too low. The next scan runs the missing checks again.
+              Some PHP checks are waiting for the next scan in {totals.phpChecksIncomplete} of {totals.total} modules,
+              so the numbers below may be out of date until then. This happens when a check failed, and once after
+              an update that improves a check.
             </p>
           )}
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

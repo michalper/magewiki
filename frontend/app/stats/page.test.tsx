@@ -153,7 +153,7 @@ describe("StatsPage", () => {
     mockModules([mod(), mod({ id: 2, name: "Vendor_Unchecked", php_checks_not_run: ["phpstan"] })]);
     renderWithQueryClient(<StatsPage />);
 
-    expect(await screen.findByText(/PHP checks are incomplete for 1 of 2 modules/)).toBeInTheDocument();
+    expect(await screen.findByText(/Some PHP checks are waiting for the next scan in 1 of 2 modules/)).toBeInTheDocument();
   });
 
   it("doesn't mention PHP checks when all of them ran", async () => {
@@ -161,7 +161,7 @@ describe("StatsPage", () => {
     renderWithQueryClient(<StatsPage />);
 
     expect(await screen.findByText("Modules scanned")).toBeInTheDocument();
-    expect(screen.queryByText(/PHP checks are incomplete/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/PHP checks are waiting/)).not.toBeInTheDocument();
   });
 
   beforeEach(() => {

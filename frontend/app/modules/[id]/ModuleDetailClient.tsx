@@ -544,11 +544,11 @@ export default function ModuleDetailClient({ id }: { id: string }) {
               {moduleQuery.data.php_checks_not_run.length > 0 && (
                 <Tooltip>
                   <TooltipTrigger className="inline-flex">
-                    <SeverityBadge severity="warning">PHP checks incomplete</SeverityBadge>
+                    <SeverityBadge severity="warning">PHP checks waiting</SeverityBadge>
                   </TooltipTrigger>
                   <TooltipContent>
-                    No result from: {moduleQuery.data.php_checks_not_run.join(", ")}. Their findings
-                    may be missing or out of date; the next scan runs them again.
+                    Waiting for the next scan: {moduleQuery.data.php_checks_not_run.join(", ")}. The last run
+                    failed or a MageWiki update improved the check, so findings may be missing or out of date.
                   </TooltipContent>
                 </Tooltip>
               )}
