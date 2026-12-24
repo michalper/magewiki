@@ -34,13 +34,20 @@ async def test_run_scan_prints_results_and_returns_0(demo_store_path: Path, db_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["", "/no/such/store", __file__])
+async def test_run_scan_returns_1_for_a_path_that_is_not_a_directory(capsys, path):
+    assert await _run_scan(path) == 1
+    assert "is not a directory" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
 async def test_run_scan_returns_1_when_already_in_progress(monkeypatch, capsys):
     async def _raise(repo_root, session):
         raise ScanAlreadyInProgressError(f"a scan of {repo_root} is already in progress")
 
     monkeypatch.setattr(cli, "scan_repository", _raise)
 
-    exit_code = await _run_scan("/some/path")
+    exit_code = await _run_scan(".")
 
     assert exit_code == 1
     assert "already in progress" in capsys.readouterr().out
@@ -81,7 +88,7 @@ async def test_run_scan_returns_1_when_a_module_errored(monkeypatch, capsys):
 
     monkeypatch.setattr(cli, "scan_repository", _fake_scan)
 
-    exit_code = await _run_scan("/some/path")
+    exit_code = await _run_scan(".")
 
     out = capsys.readouterr().out
     assert exit_code == 1
@@ -110,7 +117,7 @@ async def test_run_scan_prints_top_level_warnings(monkeypatch, capsys):
 
     monkeypatch.setattr(cli, "scan_repository", _fake_scan)
 
-    exit_code = await _run_scan("/some/path")
+    exit_code = await _run_scan(".")
 
     assert exit_code == 0
     assert "warning: a store-level issue" in capsys.readouterr().out

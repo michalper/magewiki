@@ -3,8 +3,8 @@ description: >-
   Fails the check (and posts a sticky PR comment) when this pull request touches a Magento
   module that a MageWiki instance already knows has a blocking quality finding -- a hardcoded
   secret, a CVE, or a Magento-upgrade blocker. Reads the target MageWiki instance's
-  already-scanned state; it does not scan this PR's branch itself. See CLAUDE.md's Phase 26
-  entry in the michalper/magewiki repo for the full design.
+  already-scanned state; it does not scan this PR's branch itself. See the "PR gate"
+  section of the michalper/magewiki README.
 inputs:
   local-checkout:
     description: Path to this PR's checkout (used only to compute `git diff`)

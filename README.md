@@ -16,7 +16,7 @@
 
 An AI-powered catalog and chat agent for Magento 2 codebases. MageWiki-AI scans Magento modules (`module.xml`, `composer.json`, `di.xml`, `events.xml`, `Plugin/` classes), builds a knowledge base in PostgreSQL, and lets developers and PMs ask natural-language questions about the architecture — with every answer citing the module and file it came from. It also runs a battery of quality, security, and Magento-upgrade-readiness checks on every scanned module and surfaces the results as badges, a stats dashboard, and a multi-repo fleet view — including **cross-module conflict detection**: two modules fighting over the same plugin hook, a Composer package version range, or a REST route don't fail quietly until someone hits the bug in production; MageWiki flags the exact pair and why.
 
-Project status: **all 30 planned phases done** (0–12b, 13–29) — the MVP (v1.0, Phases 0–5) plus cron/webhook automation, BYOK in the UI, Ollama support, a per-module dependency graph, an evaluation suite, CI/CD, a local Kubernetes deployment, parser-only quality checks, CVE/dependency intelligence, a multi-repo fleet view, a real PHP static-analysis toolchain (PHPStan/PHPMD/phpcs/Rector), Magento-upgrade-readiness checking, deeper structural facts (webapi/crontab/db_schema/system.xml), a second round of cross-module conflict detection (`di.xml` preferences, `crontab.xml` jobs, GraphQL fields), per-module change history, opt-in RAG query rewriting, webhook alerting on new secrets/CVEs, a third round of conflict detection on `acl.xml` admin-ACL resources plus an unprotected-admin-controller check, a fourth round on `indexer.xml`/`mview.xml` ids, semantic duplicate-module detection plus a side-by-side module comparison page, a fifth conflict-detection round on `routes.xml` route ids/frontNames, a sixth on `widget.xml` ids, a lightweight access gate on write/cost-incurring endpoints, a seventh conflict-detection round on `menu.xml`/`cache.xml` ids, a PR-gate GitHub Action that fails a pull request touching a module with an existing blocking finding, an on-demand "what if I upgrade to Magento X" impact query, a one-click shareable Markdown health report per repo, and a chat-agent tool recommending which modules to deprecate or merge. See **[`docs/roadmap.md`](docs/roadmap.md)** for the per-phase changelog and `CLAUDE.md` for the full design/decision behind each one.
+Project status: **all planned phases done** — the MVP (v1.0, Phases 0–5) plus cron/webhook automation, BYOK in the UI, Ollama support, a per-module dependency graph, an evaluation suite, CI/CD, a local Kubernetes deployment, parser-only quality checks, CVE/dependency intelligence, a multi-repo fleet view, a real PHP static-analysis toolchain (PHPStan/PHPMD/phpcs/Rector), Magento-upgrade-readiness checking, deeper structural facts (webapi/crontab/db_schema/system.xml), a second round of cross-module conflict detection (`di.xml` preferences, `crontab.xml` jobs, GraphQL fields), per-module change history, opt-in RAG query rewriting, webhook alerting on new secrets/CVEs, a third round of conflict detection on `acl.xml` admin-ACL resources plus an unprotected-admin-controller check, a fourth round on `indexer.xml`/`mview.xml` ids, semantic duplicate-module detection plus a side-by-side module comparison page, a fifth conflict-detection round on `routes.xml` route ids/frontNames, a sixth on `widget.xml` ids, a lightweight access gate on write/cost-incurring endpoints, a seventh conflict-detection round on `menu.xml`/`cache.xml` ids, a PR-gate GitHub Action that fails a pull request touching a module with an existing blocking finding, an on-demand "what if I upgrade to Magento X" impact query, a one-click shareable Markdown health report per repo, chat-agent tools recommending which modules to deprecate or merge and finding version drift between stores, a weekly digest, and facts from layout XML, `extension_attributes.xml` and class constructors. See **[`docs/roadmap.md`](docs/roadmap.md)** for the per-phase changelog and `CLAUDE.md` for the full design/decision behind each one.
 
 **[See the full Wiki](https://github.com/michalper/magewiki/wiki)** for a screen-by-screen walkthrough — every screenshot there is a real scan of [Ordo_Automation](https://github.com/michalper/ordo), not a synthetic demo. **[See `docs/architecture.md`](docs/architecture.md)** for the reasoning behind the retrieval design, the anti-hallucination guarantees, and how LLM cost is kept bounded — the "why", not just the "what".
 
@@ -78,7 +78,7 @@ Measured against a real 760-module Magento store (not a synthetic benchmark):
 |---|---|---|
 | Per-file summary | `anthropic/claude-haiku-5-5` | ~$0.002/file |
 | Module synthesis | `anthropic/claude-haiku-5-5` | ~$0.002/module |
-| Module synthesis | `anthropic/claude-sonnet-5-5` (optional `SYNTHESIS_MODEL` override — see CLAUDE.md) | ~$0.08/module |
+| Module synthesis | `anthropic/claude-sonnet-5-5` (optional `SYNTHESIS_MODEL` override) | ~$0.08/module |
 | Embeddings | `openai/text-embedding-3-small` | ~$0.02/million tokens (negligible per module) |
 | Chat | whatever `LLM_MODEL` is configured | one LLM call per message, same budget pool as the above — no separate figure measured yet |
 
@@ -201,7 +201,7 @@ tool-calling both ran) — with no `ANTHROPIC_API_KEY`/`OPENAI_API_KEY`/
 
 ## Cross-module conflict detection
 
-Every quality check above looks at one module at a time. These seventeen look
+Every quality check above looks at one module at a time. These look
 across the whole scanned fleet for a pair of modules that silently fight over
 the same thing — all free, parser-derived, zero AI involved:
 
@@ -261,6 +261,13 @@ the same thing — all free, parser-derived, zero AI involved:
   name with a different backing `instance`; a module that only overrides
   cosmetic attributes (label/description) without setting `instance` isn't
   flagged, since that's a real, intentional override pattern.
+- **email_templates.xml id conflicts** — two modules declaring an email
+  template with the same id; one declaration silently wins.
+- **Layout conflicts** — one module's layout XML removes a block or container
+  that another module changes, or two modules move the same one to different
+  places.
+- **Extension attribute conflicts** — two modules adding the same field to the
+  same data interface with different types.
 
 A separate, per-module **missing ACL** check flags a `Controller/Adminhtml/*`
 class with no resolvable `ADMIN_RESOURCE` constant — that admin action is
@@ -360,7 +367,7 @@ are reported.
 Ordo_Automation's own real PHPUnit suite (1,514 classes, 3,013 tests) runs
 inside the sandboxed `php-analyzer` sidecar end to end — 0 failures, 96.99%
 line coverage, confirmed against a real `pcov`-instrumented run. See
-`CLAUDE.md`'s "Real PHPUnit test execution" entry for the full sandboxing
+the [decision log](.claude/skills/project-decision-log/SKILL.md) for the full sandboxing
 writeup: wall-clock kill timeout, disabled shell-spawning functions,
 network-isolated container.
 
@@ -386,8 +393,7 @@ This makes real Anthropic (synthesis) + embedding API calls — OpenAI
 Ollama model instead (`.env`, or the Settings page's BYOK override) to run at $0. The
 $0 Ollama path has now been run end-to-end successfully (the table below is from that
 run, `EMBEDDING_MODEL=ollama/bge-m3`, `EMBEDDING_DIMENSIONS=1024` — the embedding
-vector's dimension is configurable per deployment, see CLAUDE.md's "Configurable
-embedding dimension" decision note) — one honest caveat remains: these numbers measure
+vector's dimension is configurable per deployment) — one honest caveat remains: these numbers measure
 `bge-m3`, not OpenAI's embedding model, so they aren't directly comparable to a run
 with `EMBEDDING_MODEL` left at its OpenAI default.
 
