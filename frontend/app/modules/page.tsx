@@ -666,7 +666,7 @@ export default function ModulesPage() {
       {repoFilter && (
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Filtering by repo:</span>
-          <span className="font-mono">{repoFilter}</span>
+          <span className="font-mono min-w-0 break-all">{repoFilter}</span>
           <button type="button" onClick={() => clearQueryParam("repo")} className="text-primary hover:underline">
             Clear
           </button>
@@ -727,7 +727,7 @@ export default function ModulesPage() {
       {scanRootsQuery.data &&
         (scanRootsQuery.data.scan_roots.length > 0 ? (
           <p className="text-xs text-muted-foreground -mt-4">
-            Scannable under: <span className="font-mono">{scanRootsQuery.data.scan_roots.join(", ")}</span>
+            Scannable under: <span className="font-mono break-all">{scanRootsQuery.data.scan_roots.join(", ")}</span>
           </p>
         ) : (
           <p className="text-xs text-muted-foreground -mt-4">
