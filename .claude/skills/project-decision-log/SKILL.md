@@ -5291,3 +5291,9 @@ class names use `class_attribute()`. Existing rows are corrected by the next sca
   `failed` ones stay with the nightly retry, which is limited.
 - **AI jobs time out by themselves, after 30 minutes.** arq's timeout (5 minutes
   before) cancels a job exactly like a worker shutdown, so no error was recorded.
+
+**The UI names a module's store (recorded 2026-12-24):** the list, the compare picker
+and the chat's sources show it once there are several stores, without the folders all
+of them share (`lib/store-label.ts`); the module page, the compare columns and the CSV
+export always do. The chat's `sources` event carries `repo_root` under the same rule
+as the tool results (`_name_stores`).

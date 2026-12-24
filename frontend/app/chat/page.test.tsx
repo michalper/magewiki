@@ -106,6 +106,26 @@ describe("ChatPage", () => {
     expect(screen.queryByLabelText(/How "Vendor_Module" was found/)).not.toBeInTheDocument();
   });
 
+  it("names the store of a source once there are several", async () => {
+    const ranks = { score: null, semantic_rank: null, keyword_rank: null, identifier_rank: null };
+    streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
+      onEvent({
+        event: "sources",
+        sources: ["a", "b"].map((store, i) => ({
+          module_id: i, module_name: "Vendor_Module", relative_path: null, repo_root: `/sites/${store}`, ...ranks,
+        })),
+      });
+      onEvent({ event: "done", tokens_in: 1, tokens_out: 1, cost_usd: "0" });
+    });
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    await user.type(screen.getByLabelText("Chat message"), "Which stores have it?");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(screen.getByText("in a")).toBeInTheDocument());
+    expect(screen.getByText("in b")).toBeInTheDocument();
+  });
+
   it("renders a source chip without a relative_path suffix", async () => {
     streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
       onEvent({

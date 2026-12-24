@@ -19,6 +19,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { TagBadge } from "@/components/tag-badge";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { storeLabel } from "@/lib/store-label";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { notifyQueryParamChange, useQueryParam } from "@/lib/use-query-param";
 import {
@@ -34,6 +35,7 @@ import type { components, paths } from "@/lib/api-types";
 type ModuleListResponse = paths["/modules"]["get"]["responses"][200]["content"]["application/json"];
 type ModuleSummary = ModuleListResponse["modules"][number];
 type ModuleDetail = components["schemas"]["ModuleDetail"];
+type RepoSummary = paths["/repos"]["get"]["responses"][200]["content"]["application/json"][number];
 type ScanResponse =
   paths["/scan"]["post"]["responses"][200]["content"]["application/json"];
 type ScanRootsResponse = components["schemas"]["ScanRootsResponse"];
@@ -152,6 +154,7 @@ function downloadModulesCsv(modules: ModuleSummary[]) {
     "has_tests",
     ...CHECK_TYPES.map((c) => c.key),
     "last_scanned_at",
+    "repo_root",
   ];
   const rows = modules.map((m) => [
     m.name,
@@ -167,6 +170,7 @@ function downloadModulesCsv(modules: ModuleSummary[]) {
     m.has_tests,
     ...CHECK_TYPES.map((c) => m.finding_counts[c.key] ?? 0),
     m.last_scanned_at,
+    m.repo_root,
   ]);
   downloadCsv(`modules-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(headers, rows));
 }
@@ -188,7 +192,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 // second copy of that findings-preview JSX isn't worth it for a mobile-only
 // view — tapping through to the real page is a perfectly normal mobile
 // pattern.
-function ModuleCard({ module }: { module: ModuleSummary }) {
+function ModuleCard({ module, store }: { module: ModuleSummary; store: string | null }) {
   return (
     <Link
       href={`/modules/${module.id}`}
@@ -208,6 +212,7 @@ function ModuleCard({ module }: { module: ModuleSummary }) {
         {module.composer_name ?? "—"}
         {module.setup_version ? ` · v${module.setup_version}` : ""}
       </div>
+      {store && <div className="text-xs text-muted-foreground">Store: {store}</div>}
       <div className="flex flex-wrap items-center gap-1.5">
         <EnabledBadge enabled={module.enabled} />
         <PresenceBadge present={module.has_readme} label="README" />
@@ -236,10 +241,12 @@ function ModuleCard({ module }: { module: ModuleSummary }) {
 
 function ModuleRow({
   module,
+  store,
   expanded,
   onToggle,
 }: {
   module: ModuleSummary;
+  store: string | null;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -271,6 +278,11 @@ function ModuleRow({
               {module.name}
             </Link>
           </div>
+          {store && (
+            <div className="truncate pl-4.5 text-xs text-muted-foreground" title={module.repo_root}>
+              {store}
+            </div>
+          )}
         </TableCell>
         <TableCell className="truncate text-muted-foreground" title={module.composer_name ?? undefined}>
           {module.composer_name ?? "—"}
@@ -510,6 +522,10 @@ export default function ModulesPage() {
     queryFn: () =>
       fetchModules({ sortBy: "name", sortDir: "asc", prioritizeDoc: false, limit: 1, offset: 0 }),
   });
+  const reposQuery = useQuery({ queryKey: ["repos"], queryFn: () => apiFetch<RepoSummary[]>("/repos") });
+  const storeRoots = (reposQuery.data ?? []).map((r) => r.repo_root);
+  // Only named once there are several: the same module name can then be two different modules.
+  const storeOf = (m: ModuleSummary) => (storeRoots.length > 1 ? storeLabel(m.repo_root, storeRoots) : null);
   const scanRootsQuery = useQuery({ queryKey: ["scan-roots"], queryFn: fetchScanRoots });
 
   const [scanStatus, setScanStatus] = useState<"idle" | "running" | "done" | "error">("idle");
@@ -847,7 +863,7 @@ export default function ModulesPage() {
 
           <div className="flex flex-col gap-3 md:hidden">
             {modules.map((m) => (
-              <ModuleCard key={m.id} module={m} />
+              <ModuleCard key={m.id} module={m} store={storeOf(m)} />
             ))}
           </div>
 
@@ -929,6 +945,7 @@ export default function ModulesPage() {
                 <ModuleRow
                   key={m.id}
                   module={m}
+                  store={storeOf(m)}
                   expanded={expandedIds.has(m.id)}
                   onToggle={() => toggleExpanded(m.id)}
                 />

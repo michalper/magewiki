@@ -136,7 +136,7 @@ async def test_run_agent_executes_tool_then_streams_final_answer(db_session, mon
     events = [e async for e in run_agent(db_session, [{"role": "user", "content": "list modules"}], "dev")]
 
     sources_event = next(e for e in events if e["event"] == "sources")
-    assert sources_event["sources"] == [
+    assert [{**s, "repo_root": None} for s in sources_event["sources"]] == [
         {
             "module_id": module.id,
             "module_name": module.name,
@@ -145,6 +145,7 @@ async def test_run_agent_executes_tool_then_streams_final_answer(db_session, mon
             "semantic_rank": None,
             "keyword_rank": None,
             "identifier_rank": None,
+            "repo_root": None,  # only there while other tests' stores are
         }
     ]
 
@@ -198,7 +199,7 @@ async def test_run_agent_read_file_citation_includes_module_name(db_session, mon
     events = [e async for e in run_agent(db_session, [{"role": "user", "content": "read the file"}], "dev")]
 
     sources_event = next(e for e in events if e["event"] == "sources")
-    assert sources_event["sources"] == [
+    assert [{**s, "repo_root": None} for s in sources_event["sources"]] == [
         {
             "module_id": module.id,
             "module_name": module.name,
@@ -207,6 +208,7 @@ async def test_run_agent_read_file_citation_includes_module_name(db_session, mon
             "semantic_rank": None,
             "keyword_rank": None,
             "identifier_rank": None,
+            "repo_root": None,  # only there while other tests' stores are
         }
     ]
 
@@ -397,7 +399,7 @@ async def test_run_agent_forces_a_retry_when_first_turn_skips_tools(db_session, 
     )
 
     sources_event = next(e for e in events if e["event"] == "sources")
-    assert sources_event["sources"] == [
+    assert [{**s, "repo_root": None} for s in sources_event["sources"]] == [
         {
             "module_id": module.id,
             "module_name": module.name,
@@ -406,6 +408,7 @@ async def test_run_agent_forces_a_retry_when_first_turn_skips_tools(db_session, 
             "semantic_rank": None,
             "keyword_rank": None,
             "identifier_rank": None,
+            "repo_root": None,  # only there while other tests' stores are
         }
     ]
 
@@ -543,7 +546,7 @@ async def test_run_agent_rechecks_budget_mid_loop_not_just_once_before_it(db_ses
     # Round 1's tool call already ran and found a module — that partial result
     # must still be surfaced, not silently dropped.
     sources_event = next(e for e in events if e["event"] == "sources")
-    assert sources_event["sources"] == [
+    assert [{**s, "repo_root": None} for s in sources_event["sources"]] == [
         {
             "module_id": module.id,
             "module_name": module.name,
@@ -552,6 +555,7 @@ async def test_run_agent_rechecks_budget_mid_loop_not_just_once_before_it(db_ses
             "semantic_rank": None,
             "keyword_rank": None,
             "identifier_rank": None,
+            "repo_root": None,  # only there while other tests' stores are
         }
     ]
 
@@ -846,6 +850,7 @@ async def test_run_agent_does_not_nudge_after_a_tool_that_reports_no_sources_unt
     assert len([c for c in calls if not c.get("stream")]) == 2
     sources_event = next(e for e in events if e["event"] == "sources")
     assert {s["module_id"] for s in sources_event["sources"]} == {module_a.id, module_b.id}
+    assert {s["repo_root"] for s in sources_event["sources"]} == {module_a.repo_root, module_b.repo_root}
 
     await db_session.execute(delete(Module).where(Module.id.in_([module_a.id, module_b.id])))
     await db_session.commit()

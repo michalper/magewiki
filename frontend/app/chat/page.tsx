@@ -18,6 +18,7 @@ import { AccessTokenPrompt } from "@/components/access-token-gate";
 import { apiUrl } from "@/lib/api";
 import { AccessTokenRequiredError } from "@/lib/access-token";
 import type { Audience, ChatEvent, Source } from "@/lib/chat-types";
+import { storeLabel } from "@/lib/store-label";
 import { streamSse } from "@/lib/sse";
 import { useDocumentTitle } from "@/lib/use-document-title";
 
@@ -88,6 +89,7 @@ function retrievalDebugText(s: Source): string | null {
 
 function SourceChips({ sources }: { sources: Source[] }) {
   if (sources.length === 0) return null;
+  const roots = [...new Set(sources.flatMap((s) => s.repo_root ?? []))];
   return (
     <div className="flex flex-wrap gap-2 mt-2">
       {sources.map((s, i) => {
@@ -98,6 +100,7 @@ function SourceChips({ sources }: { sources: Source[] }) {
               <Badge variant="outline" className="cursor-pointer hover:bg-accent">
                 {s.module_name}
                 {s.relative_path ? `:${s.relative_path}` : ""}
+                {s.repo_root && <span className="text-muted-foreground">in {storeLabel(s.repo_root, roots)}</span>}
               </Badge>
             </Link>
             {debugText && (

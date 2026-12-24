@@ -92,6 +92,12 @@ async def _name_stores(session: AsyncSession, result: dict[str, Any]) -> None:
             entry[f"{prefix}repo_root"] = stores[module_id]
 
 
+async def _sources_event(session: AsyncSession, sources: dict[tuple[Any, Any], Source]) -> dict[str, Any]:
+    event = {"event": "sources", "sources": [vars(s) for s in sources.values()]}
+    await _name_stores(session, event)
+    return event
+
+
 def _collect_sources(
     tool_name: str, args: dict[str, Any], result: dict[str, Any], sources: dict[tuple[Any, Any], Source]
 ) -> None:
@@ -232,7 +238,7 @@ async def run_agent(
         # Persist whatever was actually spent so far before aborting — those
         # calls already happened and must still reach the budget tracker.
         if await is_budget_exceeded(session):
-            yield {"event": "sources", "sources": [vars(s) for s in sources.values()]}
+            yield await _sources_event(session, sources)
             yield {"event": "error", "detail": "Monthly LLM budget exceeded — cannot answer right now."}
             await _persist_chat_cost(session, llm_config.model, tokens_in_total, tokens_out_total, cost_total)
             yield {"event": "done", "tokens_in": tokens_in_total, "tokens_out": tokens_out_total,
@@ -324,7 +330,7 @@ async def run_agent(
             {"role": "user", "content": "Tool call limit reached. Answer with what you have so far."}
         )
 
-    yield {"event": "sources", "sources": [vars(s) for s in sources.values()]}
+    yield await _sources_event(session, sources)
 
     # The tool loop rechecks the budget every round, but once it exits (via
     # `break`, with no more tool calls) this mandatory final streaming turn ran
