@@ -2,12 +2,13 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, select, text
+from sqlalchemy import ColumnElement, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -439,21 +440,9 @@ async def scan_paths_events(path: str, session: AsyncSession) -> AsyncIterator[d
     yield {"event": "done", "result": combined}
 
 
-async def scan_repository_events(repo_root: str, session: AsyncSession) -> AsyncIterator[dict[str, Any]]:
-    """The actual scan — a generator so a streaming caller (POST /scan/stream)
-    can show live progress. Commits per module rather than once at the end
-    specifically so that progress is real: a module is only visible to any
-    other query (including the UI's own) once its own commit lands, not when
-    the whole scan finishes. That rules out the transaction-scoped advisory
-    lock this used before (pg_try_advisory_xact_lock releases at the first
-    commit) — pg_try_advisory_lock/pg_advisory_unlock is session-scoped
-    instead, held for the generator's whole lifetime regardless of how many
-    commits happen in between, and auto-released by Postgres if the
-    connection terminates uncleanly.
-    """
-    root = Path(repo_root).resolve()
-    lock_key = {"repo_root": str(root)}
-
+@asynccontextmanager
+async def _store_lock(repo_root: str) -> AsyncIterator[None]:
+    """One scan or removal of a store at a time, in every process."""
     # A session-level advisory lock is tied to one specific physical
     # connection — but AsyncSession checks out a *new* connection from the
     # pool for each transaction it begins (autobegin after every commit()),
@@ -468,19 +457,50 @@ async def scan_repository_events(repo_root: str, session: AsyncSession) -> Async
     # that, dedicated solely to the lock, independent of whatever connections
     # `session` itself churns through for the actual scan work.
     async with engine.connect() as lock_connection:
+        lock_key = {"repo_root": repo_root}
         lock_acquired = await lock_connection.scalar(
             text("SELECT pg_try_advisory_lock(hashtextextended(:repo_root, 0))"), lock_key
         )
         if not lock_acquired:
-            raise ScanAlreadyInProgressError(f"a scan of {root} is already in progress")
+            raise ScanAlreadyInProgressError(f"a scan of {repo_root} is already in progress")
 
         try:
-            async for event in _run_scan(root, session):
-                yield event
+            yield
         finally:
             await lock_connection.scalar(
                 text("SELECT pg_advisory_unlock(hashtextextended(:repo_root, 0))"), lock_key
             )
+
+
+async def scan_repository_events(repo_root: str, session: AsyncSession) -> AsyncIterator[dict[str, Any]]:
+    """The actual scan — a generator so a streaming caller (POST /scan/stream)
+    can show live progress. Commits per module rather than once at the end
+    specifically so that progress is real: a module is only visible to any
+    other query (including the UI's own) once its own commit lands, not when
+    the whole scan finishes. That rules out the transaction-scoped advisory
+    lock this used before (pg_try_advisory_xact_lock releases at the first
+    commit) — pg_try_advisory_lock/pg_advisory_unlock is session-scoped
+    instead, held for the generator's whole lifetime regardless of how many
+    commits happen in between, and auto-released by Postgres if the
+    connection terminates uncleanly.
+    """
+    root = Path(repo_root).resolve()
+
+    async with _store_lock(str(root)):
+        async for event in _run_scan(root, session):
+            yield event
+
+
+async def remove_store(repo_root: str, session: AsyncSession) -> int:
+    """Delete a store with everything known about it, and return how many modules
+    it had. For one whose folder was moved or deleted: a scan can't tell that apart
+    from a volume that isn't mounted, so it never does this by itself."""
+    async with _store_lock(repo_root):
+        # Every child table references modules.id with ON DELETE CASCADE.
+        removed = await session.scalars(delete(Module).where(Module.repo_root == repo_root).returning(Module.id))
+        module_count = len(removed.all())
+        await session.commit()
+    return module_count
 
 
 # A Postgres deadlock (SQLSTATE 40P01) is transient by construction -- see
@@ -798,13 +818,19 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     module_alerts = await write_history_snapshots(session, root, settings.alert_check_type_tuple)
     await send_quality_alert(settings.alert_webhook_url, str(root), module_alerts)
 
-    unchecked = [m for m in result.modules if m.php_checks_not_run]
-    if unchecked:
-        # One line for the whole scan: an unreachable sidecar affects every module.
-        tools = sorted({tool for m in unchecked for tool in m.php_checks_not_run})
-        names = ", ".join(m.name for m in unchecked[:3]) + (", ..." if len(unchecked) > 3 else "")
+    unchecked: dict[str, list[str]] = defaultdict(list)
+    for m in result.modules:
+        for tool in m.php_checks_not_run:
+            unchecked[tool].append(m.name)
+    # One line for all tools that failed on the same modules: an unreachable sidecar
+    # affects every tool and every module.
+    tools_by_modules: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for tool in sorted(unchecked):
+        tools_by_modules[tuple(unchecked[tool])].append(tool)
+    for module_names, tools in tools_by_modules.items():
+        names = ", ".join(module_names[:3]) + (", ..." if len(module_names) > 3 else "")
         result.warnings.append(
-            f"PHP checks ({', '.join(tools)}) gave no result for {len(unchecked)} module(s): {names}. "
+            f"PHP checks ({', '.join(tools)}) gave no result for {len(module_names)} module(s): {names}. "
             "Their findings are incomplete; the next scan tries again."
         )
 
@@ -842,6 +868,14 @@ async def _remove_modules_gone_from_disk(
     and is kept.
     """
     if not anything_discovered:
+        known = await session.scalar(select(func.count()).where(Module.repo_root == str(root)))
+        if known:
+            message = (
+                f"no modules found in {root}: the {known} known from earlier scans are kept. "
+                "If this store is gone, remove it on the Repos page."
+            )
+            result.warnings.append(message)
+            logger.warning(message)  # nobody sees the result of a nightly scan
         return
     gone = (
         await session.execute(
@@ -857,15 +891,20 @@ async def _remove_modules_gone_from_disk(
     result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name, _created_at in gone)
     gone_ids = [module_id for module_id, _name, _created_at in gone]
     snapshots = await session.execute(
-        select(ModuleHistorySnapshot.module_id, ModuleHistorySnapshot.finding_counts)
+        select(ModuleHistorySnapshot.module_id, ModuleHistorySnapshot.scanned_at, ModuleHistorySnapshot.finding_counts)
         .where(ModuleHistorySnapshot.module_id.in_(gone_ids))
         .order_by(ModuleHistorySnapshot.id)
     )
-    # The last snapshot of a module wins.
-    last_total = {module_id: sum(finding_counts.values()) for module_id, finding_counts in snapshots}
+    history: dict[int, list[Any]] = defaultdict(list)
+    for module_id, scanned_at, finding_counts in snapshots:
+        history[module_id].append([scanned_at.isoformat(), finding_counts])
     session.add_all(
         ModuleRemoval(
-            repo_root=str(root), module_name=name, known_since=created_at, total_findings=last_total.get(module_id, 0)
+            repo_root=str(root),
+            module_name=name,
+            known_since=created_at,
+            total_findings=sum(history[module_id][-1][1].values()) if history[module_id] else 0,
+            history=history[module_id],
         )
         for module_id, name, created_at in gone
     )

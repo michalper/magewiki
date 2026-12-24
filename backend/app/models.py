@@ -764,7 +764,7 @@ class RuntimeLlmConfig(Base):
 
 class ModuleRemoval(Base):
     """A module a scan found gone from disk. Its own row and history are deleted
-    then, so this is what the weekly digest knows about it."""
+    then, so this is what the weekly digest and the fleet trend know about it."""
 
     __tablename__ = "module_removals"
 
@@ -777,6 +777,9 @@ class ModuleRemoval(Base):
     # Its findings in the last history snapshot. A change earlier in the same week
     # is therefore not told apart in the digest's fleet-wide delta.
     total_findings: Mapped[int] = mapped_column(Integer)
+    # Its history snapshots, oldest first, as [scanned_at, finding_counts] pairs: the
+    # fleet trend still needs them. Empty for removals recorded before this column.
+    history: Mapped[list[Any]] = mapped_column(JSONB, server_default="[]")
 
 
 class ModuleHistorySnapshot(Base):
