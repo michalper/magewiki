@@ -21,7 +21,7 @@ test("sending a question shows it immediately and resolves to a real response", 
   // rendered inline), not a generated answer -- asserting on that real,
   // reproduced behavior (recovers to a usable state, doesn't hang) is more
   // meaningful here than mocking a fake answer would be.
-  await expect(page.getByText("chat failed unexpectedly — check server logs")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("The AI provider needs a correct API key.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
 });
 
