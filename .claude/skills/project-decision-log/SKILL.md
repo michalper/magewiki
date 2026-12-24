@@ -5292,6 +5292,13 @@ removal impact, the dependency graph, cleanup candidates and conflicts missed th
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
 
+**The module description prompt has a size limit (recorded 2026-12-24):** it listed
+every class and file summary, 160,000 tokens for `Magento_Catalog`, more than common
+models accept, so the module could never get a description. Above 200,000 characters
+the longest lists are now shortened to entries spread over the whole module, and the
+prompt says how many are missing. Smaller modules get the exact same prompt, so
+`prompt_version` stays and nothing is analyzed again.
+
 **Chat cost is recorded per call (recorded 2026-12-24):** it used to be written once,
 after the last token, so leaving the page during an answer recorded nothing, although
 the provider bills it, and the monthly budget didn't see it. Every tool round is now

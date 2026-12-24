@@ -1,6 +1,9 @@
+import re
+
 from app.analyzer.facts import FileAnalysisFact, ModuleFacts, PhpClassFact
 from app.analyzer.prompts import (
     MAX_FILE_CONTENT_CHARS,
+    MAX_SYNTHESIS_FACTS_CHARS,
     build_file_summary_prompt,
     build_module_synthesis_prompt,
 )
@@ -165,3 +168,31 @@ def test_build_module_synthesis_prompt_marks_an_observer_role_too():
     )
     prompt = build_module_synthesis_prompt(facts)
     assert "[plugin, observer]" in prompt
+
+
+def test_build_module_synthesis_prompt_shortens_only_the_longest_lists_of_a_huge_module():
+    facts = _bare_facts(
+        dependencies=["Vendor_Base"],
+        php_classes=[
+            PhpClassFact(
+                fqcn=f"Vendor\\Big\\C{i}", class_name=f"C{i}", kind="class", file_path=f"C{i:05}.php",
+                is_plugin=False, is_observer=False, extends=[], implements=[],
+            )
+            for i in range(5000)
+        ],
+        file_analyses=[
+            FileAnalysisFact(relative_path=f"F{i:05}.php", file_summary="x" * 200, notable_behavior="calls an API")
+            for i in range(5000)
+        ],
+    )
+
+    prompt = build_module_synthesis_prompt(facts)
+
+    assert len(prompt) < MAX_SYNTHESIS_FACTS_CHARS + 5000
+    assert "- Vendor_Base" in prompt
+    shown = [int(n) for n in re.findall(r"^- F(\d+)\.php: x+\n  notable: calls an API$", prompt, re.M)]
+    assert 300 < len(shown) < 5000
+    assert f"[... {5000 - len(shown)} more not shown ...]" in prompt
+    # from the whole module, not only from its first files
+    assert shown[0] == 0
+    assert shown[-1] > 4900
