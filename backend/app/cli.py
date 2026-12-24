@@ -16,6 +16,9 @@ from app.tasks.queue import analyze_job_id, get_arq_pool
 
 
 async def _run_scan(path: str) -> int:
+    if not path or not Path(path).is_dir():
+        print(f"error: {path!r} is not a directory", file=sys.stderr)
+        return 1
     async with async_session_factory() as session:
         try:
             result = await scan_repository(path, session)
