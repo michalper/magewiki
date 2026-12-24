@@ -193,8 +193,9 @@ async def update_llm_settings(
                     detail=(
                         f"{effective.model} outputs {len(vector)}-dimensional embeddings, but this "
                         f"deployment's chunks table is configured for {settings.embedding_dimensions} "
-                        "(EMBEDDING_DIMENSIONS) — changing embedding models to a different dimension "
-                        "requires updating EMBEDDING_DIMENSIONS, re-running migrations, and a full re-embed."
+                        "(EMBEDDING_DIMENSIONS) — to use it, set EMBEDDING_MODEL and "
+                        f"EMBEDDING_DIMENSIONS={len(vector)} in .env and run `make up`. Every analyzed module "
+                        "is then embedded again."
                     ),
                 )
 

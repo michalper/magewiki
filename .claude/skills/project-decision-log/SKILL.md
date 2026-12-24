@@ -5340,6 +5340,12 @@ deletes its history too, so the scan leaves a row in `module_removals` (name, st
 last number of findings), pruned after a year like the history. A module that came and
 went within the week isn't listed. Its findings are subtracted from the weekly total.
 
+**`EMBEDDING_DIMENSIONS` can be changed later (recorded 2026-12-24):** the column was
+only resized by migration `0013`, which has already run by then, so the documented
+switch to a local model left every module failing. `alembic upgrade head` now ends with
+`match_embedding_column`. It drops the chunks, which another model can't use anyway,
+and the worker embeds the modules again; the old vectors stay in `analysis_cache`.
+
 **Copies of a module in several stores are one search result (recorded 2026-12-24):**
 the same text of the same module is returned once by `hybrid_search`, with the other
 stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
@@ -5350,6 +5356,11 @@ store. Before, three stores left a third of the results for different content.
 `modules.phpcs_rules_hash` remembers the rules file. It isn't one of the hashed files,
 because each of those costs an AI analysis when it changes. Rules in another file that
 the module's file refers to aren't followed.
+
+**Version constraints are compared as Composer does it (recorded 2026-12-24):**
+`semver.py` used to drop the suffix of a version, read `>= 7.4` as exactly 7.4 and
+`dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers
+differed from composer/semver, now none do. `!=` still counts as "allows everything".
 
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
