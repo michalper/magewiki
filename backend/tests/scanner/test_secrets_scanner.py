@@ -65,6 +65,8 @@ _VALUE = "Zx9" + "QpL2mN8vR4tW7"  # assembled, so secret scanners leave this fil
         f"const SECRET_KEY = '{_VALUE}';",
         f"define('API_KEY', '{_VALUE}');",
         "$password = 'MyRealLatestPassw0rd';",
+        "$password = 'abc/def/Ghi';",
+        f"$url = 'https://bob:{_VALUE}@shop.com/path';",
     ],
 )
 def test_scan_hardcoded_secrets_detects_every_common_way_to_write_one(line: str):
@@ -83,6 +85,10 @@ def test_scan_hardcoded_secrets_detects_every_common_way_to_write_one(line: str)
         "$password = 'test1234';",
         "$url = 'https://example.com/?token=' . $token . '&page=1';",
         "const APIKEY = 'apikey';",
+        "const API_KEY = 'acme_credentials/credentials/api_key';",
+        r"const TOKEN_PATTERN = '/\A[A-Za-z0-9]{32}\z/';",
+        "$url = 'https://user:pass@shop.com/path';",
+        "$url = 'https://bob:hunter22@example.com/path';",
     ],
 )
 def test_scan_hardcoded_secrets_ignores_names_labels_and_paths(line: str):
@@ -101,9 +107,10 @@ def test_scan_hardcoded_secrets_reads_default_settings_in_config_xml():
 
 
 def test_scan_hardcoded_secrets_reports_only_branded_keys_in_tests():
-    source = f"<?php\n$password = '{_VALUE}';\n$key = 'AKIAABCDEFGHIJKLMNOP';\n"
-    findings = scan_hardcoded_secrets({"Test/Unit/FooTest.php": source.encode()})
-    assert [f.line for f in findings] == [3]
+    source = f"<?php\n$password = '{_VALUE}';\n$key = 'AKIAABCDEFGHIJKLMNOP';\n$url = 'https://bob:{_VALUE}@shop.com';\n"
+    for path in ("Test/Unit/FooTest.php", "dev/tests/install-config-mysql.php"):
+        findings = scan_hardcoded_secrets({path: source.encode()})
+        assert [f.line for f in findings] == [3]
 
 
 def test_scan_hardcoded_secrets_counts_a_branded_key_in_a_variable_once():

@@ -5460,4 +5460,8 @@ an excluded path as a pattern, so in such a store they also analysed each module
 vendor/ and Test/. The special characters now become "any one character" in the patterns.
 Migration 0066 runs the three tools once more there.
 
-
+**Secret check: fewer false alarms on public modules (recorded 2026-12-24):** 6 of 7
+blocking alarms on 363 public modules were wrong: `https://user:pass@example.com` in tests,
+a config path and a regular expression in constants, and a test installation's password in
+dev/tests/. A URL with a password now counts as an ordinary assignment, not as a branded
+key: not in tests and not for example values.
