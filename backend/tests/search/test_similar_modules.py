@@ -236,3 +236,31 @@ async def test_duplicate_pairs_lists_a_pair_present_in_two_stores_once(db_sessio
     mine = [(p.module_a_id, p.module_b_id) for p in pairs if p.module_a_id in copies.values()]
     assert len(mine) == 1
     assert mine[0] in {(copies["Other", store], copies["Target", store]) for store in ("a", "b")}
+
+
+@pytest.mark.asyncio
+async def test_duplicate_pairs_are_computed_again_only_after_a_module_changes(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    dim = _base_dim(suffix)
+    a = await _make_module(db_session, f"{suffix}-a", name=f"CacheA_{suffix}")
+    b = await _make_module(db_session, f"{suffix}-b", name=f"CacheB_{suffix}")
+    await _add_module_chunk(db_session, a, _vector({dim: 1.0}))
+    await _add_module_chunk(db_session, b, _vector({dim: 3.0, dim + 1: 4.0}))
+    await db_session.commit()
+
+    def of_a(pairs):
+        return [(p.module_b_name, round(p.similarity, 5)) for p in pairs if p.module_a_id == a.id]
+
+    first = await find_duplicate_module_pairs(db_session, min_similarity=0.55, limit=200)
+    assert of_a(first) == [(b.name, 0.6)]
+    assert await find_duplicate_module_pairs(db_session, min_similarity=0.55, limit=200) is first
+    assert of_a(await find_duplicate_module_pairs(db_session, min_similarity=0.65, limit=200)) == []
+
+    b.name = f"CacheRenamed_{suffix}"
+    await db_session.commit()
+    renamed = await find_duplicate_module_pairs(db_session, min_similarity=0.55, limit=200)
+    assert of_a(renamed) == [(b.name, 0.6)]
+
+    await db_session.delete(b)
+    await db_session.commit()
+    assert of_a(await find_duplicate_module_pairs(db_session, min_similarity=0.55, limit=200)) == []
