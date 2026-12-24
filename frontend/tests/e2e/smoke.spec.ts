@@ -21,6 +21,7 @@ test("the built app boots and serves the Modules page", async ({ page }) => {
 
 
 test("every page keeps its own tab title after a reload", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("mw-onboarding-dismissed", "true"));
   for (const name of ["Modules", "Repos", "Stats", "Chat", "Settings"]) {
     await page.goto(`/${name.toLowerCase()}`);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
