@@ -5419,6 +5419,12 @@ none: without a key LiteLLM uses the environment's one. The older check on
 `PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
 therefore needs its key entered there too.
 
+**The version drift chat tool answers one page at a time (recorded 2026-12-24):** it sent
+every module shared by two or more stores to the LLM, with full hashes -- about 95,000
+tokens for four stores with 250 modules in common, on every further step of the same
+question. Without a name it now lists only the modules that differ, 20 at a time, with
+totals; with a name it also lists modules that are the same everywhere.
+
 **The list of possible duplicates is kept in memory (recorded 2026-12-24):** every module
 description is compared with every other one, which took 9-11 seconds at 1,500 modules on
 each opening of the Repos page. The query now takes about half the time, and its answer is

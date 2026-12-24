@@ -705,7 +705,12 @@ async def test_find_module_version_drift_flags_a_module_with_different_hashes_ac
     await db_session.commit()
 
     try:
-        result = await find_module_version_drift(db_session)
+        result = await find_module_version_drift(db_session, name=name.upper())
+        page = await find_module_version_drift(db_session, limit=1)
+        b.current_hash = a.current_hash
+        await db_session.commit()
+        same = await find_module_version_drift(db_session, name=name)
+        drifted_only = await find_module_version_drift(db_session, limit=50)
     finally:
         await db_session.execute(delete(Module).where(Module.id.in_([a.id, b.id])))
         await db_session.commit()
@@ -715,6 +720,11 @@ async def test_find_module_version_drift_flags_a_module_with_different_hashes_ac
     assert entry["version_drift"] is True
     assert {s["module_id"] for s in entry["stores"]} == {a.id, b.id}
     assert {s["setup_version"] for s in entry["stores"]} == {"1.0.0", "1.1.0"}
+    assert (len(page["modules"]), page["drift_total"]) == (1, drifted_only["drift_total"] + 1)
+    # The same everywhere: found by its name, left out of the general list.
+    assert [(m["name"], m["version_drift"]) for m in same["modules"]] == [(name, False)]
+    assert same["shared_total"] >= same["matching_total"] == 1
+    assert all(m["version_drift"] for m in drifted_only["modules"])
 
 
 @pytest.mark.asyncio
