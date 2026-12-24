@@ -307,7 +307,6 @@ export default function ChatPage() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask a question about the scanned modules..."
           aria-label="Chat message"
-          disabled={isStreaming}
         />
         <Button type="submit" disabled={isStreaming || !input.trim()}>
           {isStreaming ? "Thinking..." : "Send"}

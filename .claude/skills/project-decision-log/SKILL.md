@@ -5467,6 +5467,13 @@ The parser now collects these switches, and the check leaves such a plugin out i
 or everywhere when it is switched off globally. A `before` and an `after` with the same
 sortOrder are no longer reported: Magento always runs the first one earlier.
 
+**Classes in a module's tests don't make it their owner (recorded 2026-12-24):** Klaviyo and
+Buckaroo ship stand-ins for Magento classes in Test/. The app took Klaviyo for the owner of
+`ScopeConfigInterface` and reported about 200 core modules as using it without declaring it,
+and removing it as breaking most of the store. Classes under a module's own Test/, Tests/ or
+dev/tests/ now don't count for ownership or dependencies (`NOT_TEST_CODE`). They stay in the
+catalog, so `find_by_class` still finds them.
+
 **Secret check: fewer false alarms on public modules (recorded 2026-12-24):** 6 of 7
 blocking alarms on 363 public modules were wrong: `https://user:pass@example.com` in tests,
 a config path and a regular expression in constants, and a test installation's password in

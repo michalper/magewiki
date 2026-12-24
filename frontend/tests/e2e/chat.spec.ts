@@ -9,7 +9,7 @@ test("sending a question shows it immediately and resolves to a real response", 
 
   const input = page.getByLabel("Chat message");
   await input.fill("Do we have a Klaviyo integration?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await input.press("Enter");
 
   await expect(page.getByText("Do we have a Klaviyo integration?")).toBeVisible();
   // Thinking... while the request is in flight.
@@ -23,6 +23,8 @@ test("sending a question shows it immediately and resolves to a real response", 
   // meaningful here than mocking a fake answer would be.
   await expect(page.getByText("The AI provider needs a correct API key.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+  // The next question can be typed without clicking the input again.
+  await expect(input).toBeFocused();
 });
 
 test("the PM/Dev audience toggle switches the selected mode", async ({ page }) => {

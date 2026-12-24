@@ -573,6 +573,12 @@ export default function ModuleDetailClient({ id }: { id: string }) {
               )}
             </div>
 
+            {moduleQuery.data.last_error && (
+              <p className="text-sm text-destructive break-words">
+                The AI analysis failed: {moduleQuery.data.last_error}
+              </p>
+            )}
+
             {moduleQuery.data.tags.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-sm text-muted-foreground">Tags:</span>

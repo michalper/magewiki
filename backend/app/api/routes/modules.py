@@ -1,10 +1,12 @@
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -50,6 +52,7 @@ from app.scanner.orchestrator import (
     scan_paths,
     scan_paths_events,
 )
+from app.search.code_dependencies import NOT_TEST_CODE
 from app.search.fleet_trend import get_fleet_trend
 from app.search.module_overlap import find_module_overlap
 from app.search.similar_modules import find_duplicate_module_pairs, find_similar_modules
@@ -328,7 +331,22 @@ class FindingsByPathResponse(BaseModel):
     unmatched_paths: list[str]
 
 
+_API_KEY_RE = re.compile(r"\b(?:g?sk[-_]|AIza)[\w*-]{8,}")
+_MAX_ERROR_LENGTH = 500
+
+
+def _failure_reason(module: Module) -> str | None:
+    """Why the module's last analysis failed. A provider's answer to a wrong key
+    can repeat a part of that key, and can be very long."""
+    if module.state != "failed" or not module.last_error:
+        return None
+    reason = _API_KEY_RE.sub("[API key]", module.last_error)
+    return reason if len(reason) <= _MAX_ERROR_LENGTH else reason[:_MAX_ERROR_LENGTH] + "…"
+
+
 class ModuleDetail(ModuleSummary):
+    # None unless the module's state is "failed".
+    last_error: str | None = None
     license: list[str] | None = None
     homepage: str | None = None
     authors: list[str] = []
@@ -798,10 +816,15 @@ async def get_repo_sbom(repo_root: str, session: AsyncSession = Depends(get_sess
     sbom = build_cyclonedx_sbom(repo_root, components, requirements)
 
     safe_name = "".join(c if c.isalnum() or c in "-_." else "_" for c in Path(repo_root).name) or "sbom"
+    # A header holds only Latin letters; `filename*` carries the real name.
+    ascii_name = "".join(c if c.isascii() else "_" for c in safe_name)
     return JSONResponse(
         content=sbom,
         media_type="application/vnd.cyclonedx+json",
-        headers={"Content-Disposition": f'attachment; filename="sbom-{safe_name}.json"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="sbom-{ascii_name}.json"; '
+            f"filename*=UTF-8''sbom-{quote(safe_name)}.json"
+        },
     )
 
 
@@ -1224,6 +1247,7 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         repo_root=module.repo_root,
         enabled=module.enabled,
         state=module.state,
+        last_error=_failure_reason(module),
         setup_version=module.setup_version,
         license=module.license,
         homepage=module.homepage,
@@ -1415,7 +1439,7 @@ async def get_module_dependency_graph(
                 discovered.add(m.id)
             return node_id
 
-        own_fqcns = (await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == module.id))).all()
+        own_fqcns = (await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == module.id, NOT_TEST_CODE))).all()
 
         dependencies = (
             await session.scalars(select(ModuleDependency).where(ModuleDependency.module_id == module.id))
@@ -1452,6 +1476,7 @@ async def get_module_dependency_graph(
                     .join(PhpClass, PhpClass.module_id == Module.id)
                     .where(
                         PhpClass.fqcn.in_([pref.for_type for pref in preferences]),
+                        NOT_TEST_CODE,
                         Module.repo_root == module.repo_root,
                     )
                 )
@@ -1483,6 +1508,7 @@ async def get_module_dependency_graph(
                     .join(PhpClass, PhpClass.module_id == Module.id)
                     .where(
                         PhpClass.fqcn.in_([plugin.intercepted_type for plugin in plugins]),
+                        NOT_TEST_CODE,
                         Module.repo_root == module.repo_root,
                     )
                 )

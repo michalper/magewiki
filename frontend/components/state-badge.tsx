@@ -22,7 +22,7 @@ const STATE_DESCRIPTIONS: Record<string, string> = {
   scanning: "Scan state: files are currently being hashed and diffed.",
   analyzing: "Scan state: the AI is currently summarizing changed files and synthesizing the module doc.",
   embedding: "Scan state: generating search embeddings for the synthesized doc.",
-  failed: "Scan state: analysis failed — see the module's last_error for details.",
+  failed: "Scan state: the AI analysis failed. The module's page says why.",
   paused_budget: "Scan state: paused because the monthly LLM budget was exceeded.",
 };
 
