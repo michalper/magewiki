@@ -74,6 +74,18 @@ def compute_module_file_hashes(module_root: Path, php_sources: dict[str, bytes] 
     return hashes
 
 
+def phpcs_rules_hash(module_root: Path) -> str | None:
+    """Not one of the hashed files above: those cost an LLM analysis when they
+    change, and the rules only matter to phpcs. Same order as run_phpcs() in
+    php-analyzer/public/index.php.
+    """
+    for name in ("phpcs.xml.dist", "phpcs.xml"):
+        path = module_root / name
+        if path.is_file():
+            return _sha256_file(path)
+    return None
+
+
 def aggregate_hash(file_hashes: dict[str, str]) -> str:
     lines = "".join(f"{path}:{digest}\n" for path, digest in sorted(file_hashes.items()))
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()

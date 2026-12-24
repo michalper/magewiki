@@ -1089,3 +1089,41 @@ async def test_modules_in_a_subfolder_of_a_composer_package_get_its_composer_dat
         .order_by(Module.name)
     )
     assert rows.tuples().all() == [("Acme_one", "acme/suite", "2.1.0"), ("Acme_two", "acme/two", "3.0.0")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rules_file", ["phpcs.xml", "phpcs.xml.dist"])
+async def test_a_change_of_the_modules_own_phpcs_rules_runs_phpcs_again(
+    demo_store_path: Path, db_session, monkeypatch, tmp_path: Path, rules_file: str
+):
+    repo_copy = tmp_path / "demo-store"
+    shutil.copytree(demo_store_path, repo_copy)
+    repo_root = str(repo_copy.resolve())
+    rules = repo_copy / "app/code/Vendor/Module" / rules_file
+    asked_for: list[set[str]] = []
+
+    async def fake_php_static(_root, _repo_root, _constraint, _fqcn_to_file, only_tools):
+        asked_for.append(set(only_tools))
+        return [], []
+
+    async def fake_php_unit(*args, **kwargs):
+        return TestExecutionResult(executed=False), []
+
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_static_analysis", fake_php_static)
+    monkeypatch.setattr("app.scanner.orchestrator.check_php_unit_tests", fake_php_unit)
+
+    await scan_repository(repo_root, db_session)
+    asked_for.clear()
+    for change in (
+        lambda: rules.write_text("<ruleset/>"),
+        lambda: rules.write_text("<ruleset><rule ref='PSR12'/></ruleset>"),
+        rules.unlink,
+    ):
+        change()
+        result = await scan_repository(repo_root, db_session)
+        assert asked_for == [{"phpcs"}]
+        # No AI analysis is queued for it.
+        assert result.tasks_enqueued == 0
+        await scan_repository(repo_root, db_session)
+        assert len(asked_for) == 1
+        asked_for.clear()
