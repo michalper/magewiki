@@ -35,7 +35,7 @@ def test_changed_files_names_non_ascii_files_and_both_places_of_a_moved_one(tmp_
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-m", "change")
 
-    assert sorted(pr_gate.changed_files(str(tmp_path), "main")) == ["New.php", "Old.php", "Café menu.php"]
+    assert sorted(pr_gate.changed_files(str(tmp_path), "main")) == ["Café menu.php", "New.php", "Old.php"]
 
 
 def test_many_files_are_asked_about_in_several_requests(monkeypatch):
