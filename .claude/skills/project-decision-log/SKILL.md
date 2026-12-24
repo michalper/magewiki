@@ -5407,3 +5407,9 @@ an address set in Settings carries the key stored in Settings, or a stand-in, ne
 none: without a key LiteLLM uses the environment's one. The older check on
 `PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
 therefore needs its key entered there too.
+
+**The version drift chat tool answers one page at a time (recorded 2026-12-24):** it sent
+every module shared by two or more stores to the LLM, with full hashes -- about 95,000
+tokens for four stores with 250 modules in common, on every further step of the same
+question. Without a name it now lists only the modules that differ, 20 at a time, with
+totals; with a name it also lists modules that are the same everywhere.

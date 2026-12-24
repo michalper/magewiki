@@ -310,15 +310,24 @@ async def recommend_module_cleanup(session: AsyncSession, min_similarity: float 
     }
 
 
-async def find_module_version_drift(session: AsyncSession) -> dict[str, Any]:
-    """Modules installed under more than one repo_root, with each store's
-    current content hash and setup_version -- version_drift is hash-based
+async def find_module_version_drift(
+    session: AsyncSession, name: str | None = None, limit: int = 20, offset: int = 0
+) -> dict[str, Any]:
+    """Modules that differ between the stores (repo_roots) they are installed in --
+    or, with `name`, every shared module it matches, different or not. One page at a
+    time: stores that share a vendor folder have hundreds of modules in common, and
+    the whole list goes to the LLM. version_drift is hash-based
     (so it also catches real code changes a store never bumped
     setup_version for), and enabled is per-store: the same module can be
     enabled in one store and disabled in another.
     """
     overlaps = await _find_module_overlap(session)
+    drifted = [o for o in overlaps if o.version_drift]
+    matching = drifted if name is None else [o for o in overlaps if name.lower() in o.name.lower()]
     return {
+        "shared_total": len(overlaps),
+        "drift_total": len(drifted),
+        "matching_total": len(matching),
         "modules": [
             {
                 "name": o.name,
@@ -329,14 +338,15 @@ async def find_module_version_drift(session: AsyncSession) -> dict[str, Any]:
                     {
                         "module_id": s.module_id,
                         "repo_root": s.repo_root,
-                        "current_hash": s.current_hash,
+                        # Enough to see which stores have the same code.
+                        "code_hash": s.current_hash and s.current_hash[:8],
                         "setup_version": s.setup_version,
                         "enabled": s.enabled,
                     }
                     for s in o.stores
                 ],
             }
-            for o in overlaps
+            for o in matching[offset : offset + min(limit, 50)]
         ],
     }
 
@@ -1045,10 +1055,20 @@ TOOL_SCHEMAS = [
                 "Use for 'is this module installed with different versions across my stores?' or 'do we have "
                 "version drift?'. version_drift is based on each store's content hash, not setup_version alone "
                 "-- it also catches real code changes a store never bumped setup_version for. enabled is "
-                "per-store: the same module can be enabled in one store and disabled in another. Takes no "
-                "parameters; always returns every module present in 2+ stores, possibly empty."
+                "per-store: the same module can be enabled in one store and disabled in another. Without name it "
+                "lists only modules that differ between stores; pass name (part of a module name) to check a given "
+                "module, which is then listed even when it is the same everywhere. shared_total and drift_total "
+                "count the whole fleet, matching_total this list; use limit (at most 50) and offset for more."
             ),
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "limit": {"type": "integer"},
+                    "offset": {"type": "integer"},
+                },
+                "required": [],
+            },
         },
     },
     {
