@@ -5362,6 +5362,11 @@ compares with the counts of the scan that found the problem, so an alert lost to
 receiver that was down never came back. The worker now retries it for about a day
 (`resend_quality_alert`). The weekly digest isn't retried: the next one covers it.
 
+**Version constraints are compared as Composer does it (recorded 2026-12-24):**
+`semver.py` used to drop the suffix of a version, read `>= 7.4` as exactly 7.4 and
+`dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers
+differed from composer/semver, now none do. `!=` still counts as "allows everything".
+
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
 - **PhpMetrics gets a list of files, not a directory.** In a directory it skips every
