@@ -1,5 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessTokenRequiredError } from "@/lib/access-token";
 import { notifyQueryParamChange } from "@/lib/use-query-param";
@@ -727,7 +729,7 @@ describe("ModulesPage", () => {
       expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
     });
 
-    it("shows a generic failure message when the stream rejects, but not for an intentional abort", async () => {
+    it("shows a generic failure message when the stream rejects", async () => {
       mockApi();
       streamSseMock.mockRejectedValue(new Error("network down"));
       const user = userEvent.setup();
@@ -738,27 +740,6 @@ describe("ModulesPage", () => {
       await user.click(screen.getByRole("button", { name: "Scan" }));
 
       await waitFor(() => expect(screen.getByText("network down")).toBeInTheDocument());
-    });
-
-    it("does not show a failure message when the scan stream is aborted", async () => {
-      mockApi();
-      streamSseMock.mockImplementation(async () => {
-        const err = new Error("aborted");
-        err.name = "AbortError";
-        throw err;
-      });
-      const user = userEvent.setup();
-      renderWithQueryClient(<ModulesPage />);
-
-      await waitFor(() => expect(screen.getByLabelText("Path to scan")).toBeInTheDocument());
-      await user.type(screen.getByLabelText("Path to scan"), "/sites/store-a");
-      await user.click(screen.getByRole("button", { name: "Scan" }));
-
-      // An intentional abort (not a real failure) must never surface an error --
-      // scanStatus has no reset-to-idle path on abort (the real case is the whole
-      // page unmounting), so it's enough to confirm no error text ever appears.
-      await new Promise((r) => setTimeout(r, 10));
-      expect(screen.queryByText("aborted")).not.toBeInTheDocument();
     });
 
     it("ignores a second submit while already scanning", async () => {
@@ -776,24 +757,39 @@ describe("ModulesPage", () => {
       expect(streamSseMock).toHaveBeenCalledTimes(1);
     });
 
-    it("aborts the in-flight scan on unmount", async () => {
+    it("keeps the scan running when the user opens another page", async () => {
       mockApi();
-      let capturedSignal: AbortSignal | undefined;
-      streamSseMock.mockImplementation(async (_url, _body, _onEvent, signal) => {
-        capturedSignal = signal;
+      let sendEvent: ((e: ScanStreamEvent) => void) | undefined;
+      let signal: AbortSignal | undefined;
+      streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ScanStreamEvent) => void, passedSignal) => {
+        sendEvent = onEvent;
+        signal = passedSignal;
         await new Promise(() => {});
       });
       const user = userEvent.setup();
-      const { unmount } = renderWithQueryClient(<ModulesPage />);
+      // Next hides a visited page in an Activity instead of unmounting it:
+      // effects are cleaned up, state stays (cacheComponents in next.config.ts).
+      const page = (mode: "visible" | "hidden") => (
+        <QueryClientProvider client={queryClient}>
+          <Activity mode={mode}>
+            <ModulesPage />
+          </Activity>
+        </QueryClientProvider>
+      );
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { rerender } = render(page("visible"));
 
       await waitFor(() => expect(screen.getByLabelText("Path to scan")).toBeInTheDocument());
       await user.type(screen.getByLabelText("Path to scan"), "/sites/store-a");
       await user.click(screen.getByRole("button", { name: "Scan" }));
+      await waitFor(() => expect(sendEvent).toBeDefined());
 
-      await waitFor(() => expect(capturedSignal).toBeDefined());
-      unmount();
+      rerender(page("hidden"));
+      expect(signal?.aborted ?? false).toBe(false);
+      rerender(page("visible"));
+      act(() => sendEvent!({ event: "module", name: "Vendor_A", status: "created", index: 1, total: 2, warning: null }));
 
-      expect(capturedSignal?.aborted).toBe(true);
+      expect(await screen.findByText("Scanning... (1/2)")).toBeInTheDocument();
     });
   });
 });
