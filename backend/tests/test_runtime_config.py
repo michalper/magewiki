@@ -122,3 +122,27 @@ async def test_resolve_synthesis_llm_config_overrides_model_but_reuses_llm_crede
     config = await resolve_synthesis_llm_config(db_session)
     assert config.model == "anthropic/claude-sonnet-5-5"
     assert config.api_key == "sk-test-456"
+
+
+@pytest.mark.asyncio
+async def test_a_custom_address_never_gets_the_key_from_the_environment(db_session, monkeypatch):
+    """Without a key of its own the call must carry a stand-in: LiteLLM would
+    otherwise pick up the provider's key from the environment."""
+    monkeypatch.setattr(settings, "synthesis_model", "anthropic/claude-sonnet-5-5")
+    db_session.add(
+        RuntimeLlmConfig(id=1, llm_api_base="http://other-host", embedding_api_base="http://other-host")
+    )
+    await db_session.commit()
+
+    for resolve in (resolve_llm_config, resolve_synthesis_llm_config, resolve_embedding_config):
+        config = await resolve(db_session)
+        assert (config.api_base, config.api_key) == ("http://other-host", "no-key-configured")
+
+
+@pytest.mark.asyncio
+async def test_a_custom_address_gets_the_key_stored_with_it(db_session):
+    db_session.add(RuntimeLlmConfig(id=1, llm_api_base="http://proxy", llm_api_key="sk-proxy"))
+    await db_session.commit()
+
+    config = await resolve_llm_config(db_session)
+    assert (config.api_base, config.api_key) == ("http://proxy", "sk-proxy")
