@@ -12,6 +12,17 @@ spec:
       labels:
         app: worker
     spec:
+      # The api pod migrates.
+      initContainers:
+        - name: wait-for-migrations
+          image: magewiki-backend:dev
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic current --check-heads; do sleep 3; done"]
+          envFrom:
+            - configMapRef:
+                name: magewiki-config
+            - secretRef:
+                name: magewiki-secrets
       containers:
         - name: worker
           image: magewiki-backend:dev

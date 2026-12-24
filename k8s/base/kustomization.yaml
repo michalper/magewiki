@@ -8,7 +8,6 @@ resources:
   - configmap.yaml
   - postgres.yaml
   - redis.yaml
-  - migrate-job.yaml
   - api.yaml
   - worker.yaml
   - web.yaml

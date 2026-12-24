@@ -14,6 +14,10 @@ metadata:
   name: postgres
 spec:
   replicas: 1
+  # The default starts the new pod before the old one stops: two servers on the
+  # same files, which destroys the database.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: postgres
