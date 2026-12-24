@@ -36,7 +36,7 @@ export const KPI_TILES: {
     checkTypes: ["deprecated_annotation"],
     accent: "warning",
     description:
-      "Code calling something Magento has marked for removal in a future version — works today, but will need updating before the next major upgrade.",
+      "Classes and methods this code marks as deprecated itself — they still work, but are meant to be removed one day, so new code shouldn't rely on them.",
   },
   {
     label: "Composer issues",
