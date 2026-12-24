@@ -14,7 +14,6 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import type { components, paths } from "@/lib/api-types";
 import { downloadFile } from "@/lib/csv";
 import { buildHealthReportMarkdown } from "@/lib/health-report";
-import { useDocumentTitle } from "@/lib/use-document-title";
 
 function downloadSbom(e: MouseEvent, repoRoot: string) {
   e.preventDefault();
@@ -88,7 +87,6 @@ function RemoveStoreDialog({ repo, onClose }: { repo: RepoSummary; onClose: () =
 }
 
 export default function ReposPage() {
-  useDocumentTitle("Repos");
   const router = useRouter();
   const [repoToRemove, setRepoToRemove] = useState<RepoSummary | null>(null);
   // Tracks which single repo card's health-report download is in flight (or

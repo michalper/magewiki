@@ -18,3 +18,14 @@ test("the built app boots and serves the Modules page", async ({ page }) => {
   // header otherwise substring-matches "Scan" too.
   await expect(page.getByRole("button", { name: "Scan", exact: true })).toBeVisible();
 });
+
+
+test("every page keeps its own tab title after a reload", async ({ page }) => {
+  for (const name of ["Modules", "Repos", "Stats", "Chat", "Settings"]) {
+    await page.goto(`/${name.toLowerCase()}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(`${name} · MageWiki-AI`);
+  }
+});

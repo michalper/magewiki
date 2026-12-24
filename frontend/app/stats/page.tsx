@@ -31,7 +31,6 @@ import {
 import { apiFetch } from "@/lib/api";
 import type { components, paths } from "@/lib/api-types";
 import { FALLBACK_CHECK_TYPES, KPI_TILES, prettifyCheckType } from "@/lib/kpi-tiles";
-import { useDocumentTitle } from "@/lib/use-document-title";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 type ModuleSummary = components["schemas"]["ModuleSummary"];
@@ -498,7 +497,6 @@ function LlmSpendByKindChart({ points }: { points: LlmSpendPoint[] }) {
 }
 
 export default function StatsPage() {
-  useDocumentTitle("Stats");
   const modulesQuery = useQuery({ queryKey: ["modules"], queryFn: fetchModules });
   const fleetTrendQuery = useQuery({ queryKey: ["fleet-trend"], queryFn: fetchFleetTrend });
   const llmSpendQuery = useQuery({ queryKey: ["llm-spend-trend"], queryFn: fetchLlmSpendTrend });
