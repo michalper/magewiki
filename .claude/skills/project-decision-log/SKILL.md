@@ -5467,6 +5467,12 @@ The parser now collects these switches, and the check leaves such a plugin out i
 or everywhere when it is switched off globally. A `before` and an `after` with the same
 sortOrder are no longer reported: Magento always runs the first one earlier.
 
+**Secret check: fewer false alarms on public modules (recorded 2026-12-24):** 6 of 7
+blocking alarms on 363 public modules were wrong: `https://user:pass@example.com` in tests,
+a config path and a regular expression in constants, and a test installation's password in
+dev/tests/. A URL with a password now counts as an ordinary assignment, not as a branded
+key: not in tests and not for example values.
+
 **GraphQL schemas in the old spelling (recorded 2026-12-24):** `implements A, B` and types
 with an empty body are valid for Magento but not for graphql-core, which then rejects the
 whole file. 12 of 50 real schemas, among them catalog, cart and orders, had no GraphQL

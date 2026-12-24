@@ -990,7 +990,9 @@ async def _detect_and_persist_composer_conflicts(session: AsyncSession, root: Pa
                 ComposerPackageRequirement.constraint,
             )
             .join(Module, Module.id == ComposerPackageRequirement.module_id)
-            .where(Module.repo_root == str(root))
+            # Composer installs the dev requirements of the store itself only, never those
+            # of its modules, so two of them can't clash.
+            .where(Module.repo_root == str(root), ComposerPackageRequirement.is_dev.is_(False))
         )
     ).all()
     requirements = [ComposerRequirementRow(*row) for row in requirement_rows]
