@@ -5274,3 +5274,10 @@ Stored as written, the name matched neither `php_classes` nor other modules, so
 removal impact, the dependency graph, cleanup candidates and conflicts missed the
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
+
+**Chat cost is recorded per call (recorded 2026-12-24):** it used to be written once,
+after the last token, so leaving the page during an answer recorded nothing, although
+the provider bills it, and the monthly budget didn't see it. Every tool round is now
+recorded right after its response. A final answer that is cut off has no usage numbers
+(they come at the end of the stream), so its tokens are counted locally. The one gap
+left is a tool round cancelled before its response arrives.

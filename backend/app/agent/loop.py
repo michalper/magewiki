@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -12,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.prompt import FINAL_ANSWER_INSTRUCTION, build_system_prompt
 from app.agent.tools import TOOL_FUNCTIONS, TOOL_SCHEMAS
 from app.analyzer.budget import is_budget_exceeded
-from app.analyzer.pricing import compute_cost_usd, resolve_llm_cost
+from app.analyzer.pricing import compute_cost_usd, estimate_cost_usd, resolve_llm_cost
 from app.analyzer.prompts import CHAT_PROMPT_VERSION
+from app.db import async_session_factory
 from app.models import AnalysisCache, Module
 from app.observability import LLM_CALL_COST_USD, LLM_CALLS_TOTAL
 from app.runtime_config import resolve_llm_config
@@ -61,6 +63,29 @@ async def _persist_chat_cost(
         )
     )
     await session.commit()
+
+
+# asyncio itself keeps only weak references to tasks.
+_cost_tasks: set[asyncio.Task[None]] = set()
+
+
+def _persist_unfinished_answer_cost(
+    model: str, history: list[dict[str, Any]], tools: Any, answer: str
+) -> None:
+    """The provider reports the usage of a stream at its end, so an answer the user
+    didn't wait for has none, but is billed all the same: count its tokens here.
+    In a task and session of its own, because the request is already cancelled."""
+    tokens_in = litellm.token_counter(model=model, messages=history, tools=tools)
+    tokens_out = litellm.token_counter(model=model, text=answer) if answer else 0
+    cost = estimate_cost_usd(model, tokens_in, tokens_out)
+
+    async def persist() -> None:
+        async with async_session_factory() as session:
+            await _persist_chat_cost(session, model, tokens_in, tokens_out, cost)
+
+    task = asyncio.create_task(persist())
+    _cost_tasks.add(task)
+    task.add_done_callback(_cost_tasks.discard)
 
 
 def _module_entries(value: Any) -> Iterator[tuple[dict[str, Any], str, int]]:
@@ -229,12 +254,9 @@ async def run_agent(
         # Rechecked every round, not just once before the loop — up to
         # MAX_TOOL_ROUNDS rounds each make a real, billed LLM call, and the
         # budget can cross its limit partway through a single chat response.
-        # Persist whatever was actually spent so far before aborting — those
-        # calls already happened and must still reach the budget tracker.
         if await is_budget_exceeded(session):
             yield {"event": "sources", "sources": [vars(s) for s in sources.values()]}
             yield {"event": "error", "detail": "Monthly LLM budget exceeded — cannot answer right now."}
-            await _persist_chat_cost(session, llm_config.model, tokens_in_total, tokens_out_total, cost_total)
             yield {"event": "done", "tokens_in": tokens_in_total, "tokens_out": tokens_out_total,
                    "cost_usd": str(cost_total)}
             return
@@ -252,6 +274,9 @@ async def run_agent(
         tokens_in_total += tokens_in
         tokens_out_total += tokens_out
         cost_total += cost
+        # After every call, not once at the end: a user who leaves the page
+        # cancels this generator, and the call is billed anyway.
+        await _persist_chat_cost(session, llm_config.model, tokens_in, tokens_out, cost)
 
         message = response.choices[0].message
         tool_calls = message.tool_calls
@@ -314,7 +339,9 @@ async def run_agent(
                     result = await tool_fn(session, **args)
                     await _name_stores(session, result)
                 except Exception as exc:  # noqa: BLE001
-                    # Surface the failure to the model, don't crash the chat.
+                    # Surface the failure to the model, don't crash the chat. A
+                    # failed query blocks the session until it is rolled back.
+                    await session.rollback()
                     result = {"error": str(exc)}
 
             _collect_sources(tool_name, args, result, sources)
@@ -332,13 +359,12 @@ async def run_agent(
     # still let one more real, billed call through uncounted.
     if await is_budget_exceeded(session):
         yield {"event": "error", "detail": "Monthly LLM budget exceeded — cannot answer right now."}
-        await _persist_chat_cost(session, llm_config.model, tokens_in_total, tokens_out_total, cost_total)
         yield {"event": "done", "tokens_in": tokens_in_total, "tokens_out": tokens_out_total,
                "cost_usd": str(cost_total)}
         return
 
     history.append({"role": "user", "content": FINAL_ANSWER_INSTRUCTION})
-    final_turn_kwargs = {}
+    final_turn_kwargs: dict[str, Any] = {}
     if llm_config.model.startswith("anthropic/"):
         # Anthropic binds a "thinking" block's signature to the exact tools list it
         # was generated with, so dropping `tools` here invalidates any thinking
@@ -358,24 +384,33 @@ async def run_agent(
         _skip_mcp_handler=True,
         **final_turn_kwargs,
     )
-    async for chunk in stream:
-        delta = chunk.choices[0].delta.content if chunk.choices else None
-        if delta:
-            yield {"event": "token", "text": delta}
-        usage = getattr(chunk, "usage", None)
-        if usage is not None:
-            tokens_in_total += usage.prompt_tokens
-            tokens_out_total += usage.completion_tokens
-            raw_cost = getattr(usage, "cost", None)
-            # A legitimately reported cost of exactly 0 (free-tier/cached) must
-            # not be treated as "no cost info" -- see pricing.py's identical fix
-            # for the full-response path; `if raw_cost` here had the same bug.
-            stream_cost: Decimal | None = Decimal(str(raw_cost)) if raw_cost is not None else None
-            if stream_cost is None or stream_cost < 0:
-                stream_cost = compute_cost_usd(llm_config.model, usage.prompt_tokens, usage.completion_tokens)
-            cost_total += stream_cost
+    answer = ""
+    usage = None
+    try:
+        async for chunk in stream:
+            delta = chunk.choices[0].delta.content if chunk.choices else None
+            usage = getattr(chunk, "usage", None) or usage
+            if delta:
+                answer += delta
+                yield {"event": "token", "text": delta}
+    finally:
+        if usage is None:
+            _persist_unfinished_answer_cost(llm_config.model, history, final_turn_kwargs.get("tools"), answer)
 
-    await _persist_chat_cost(session, llm_config.model, tokens_in_total, tokens_out_total, cost_total)
+    if usage is not None:
+        raw_cost = getattr(usage, "cost", None)
+        # A legitimately reported cost of exactly 0 (free-tier/cached) must
+        # not be treated as "no cost info" -- see pricing.py's identical fix
+        # for the full-response path; `if raw_cost` here had the same bug.
+        stream_cost: Decimal | None = Decimal(str(raw_cost)) if raw_cost is not None else None
+        if stream_cost is None or stream_cost < 0:
+            stream_cost = compute_cost_usd(llm_config.model, usage.prompt_tokens, usage.completion_tokens)
+        tokens_in_total += usage.prompt_tokens
+        tokens_out_total += usage.completion_tokens
+        cost_total += stream_cost
+        await _persist_chat_cost(
+            session, llm_config.model, usage.prompt_tokens, usage.completion_tokens, stream_cost
+        )
 
     yield {
         "event": "done",
