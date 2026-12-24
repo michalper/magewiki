@@ -45,3 +45,29 @@ test("the PM/Dev audience toggle switches the selected mode", async ({ page }) =
   await expect(pmButton).toHaveClass(/bg-primary/);
   await expect(devButton).not.toHaveClass(/bg-primary/);
 });
+
+
+test("a failed answer isn't sent back with the next question", async ({ page }) => {
+  const sent: string[][] = [];
+  await page.route("**/chat", async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    const { messages } = route.request().postDataJSON() as { messages: { content: string }[] };
+    sent.push(messages.map((m) => m.content));
+    await route.fulfill({
+      contentType: "text/event-stream",
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: 'event: error\ndata: {"detail": "Provider down."}\n\n',
+    });
+  });
+
+  await page.goto("/chat");
+  for (const [index, question] of ["first", "second"].entries()) {
+    await page.getByLabel("Chat message").fill(question);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Provider down.")).toHaveCount(index + 1);
+  }
+  expect(sent).toEqual([["first"], ["first", "second"]]);
+});

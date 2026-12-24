@@ -291,6 +291,30 @@ describe("ChatPage", () => {
     await waitFor(() => expect(screen.getByText("Monthly LLM budget exceeded.")).toBeInTheDocument());
   });
 
+  it("leaves an answer that failed out of the next question", async () => {
+    streamSseMock.mockImplementationOnce(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
+      onEvent({ event: "error", detail: "Provider down." });
+    });
+    streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ChatEvent) => void) => {
+      onEvent({ event: "token", text: "Yes." });
+    });
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    for (const question of ["first", "second", "third"]) {
+      await user.type(screen.getByLabelText("Chat message"), question);
+      await user.click(screen.getByRole("button", { name: "Send" }));
+    }
+
+    const { messages } = streamSseMock.mock.calls[2][1] as { messages: { role: string; content: string }[] };
+    expect(messages.map((m) => `${m.role}: ${m.content}`)).toEqual([
+      "user: first",
+      "user: second",
+      "assistant: Yes.",
+      "user: third",
+    ]);
+    expect(screen.getByText("Provider down.")).toBeInTheDocument();
+  });
+
   it("shows a generic failure message when the stream rejects", async () => {
     streamSseMock.mockRejectedValue(new Error("network down"));
     const user = userEvent.setup();
