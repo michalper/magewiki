@@ -2,6 +2,7 @@ import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -148,10 +149,7 @@ async def test_an_undelivered_alert_is_queued_and_never_fails_the_scan(monkeypat
     client, pool = _FakeAsyncClient(raise_error=True), _FakePool(queue_error)
     monkeypatch.setattr("app.scanner.alerts.httpx.AsyncClient", lambda *a, **k: client)
 
-    async def _get_pool():
-        return pool
-
-    monkeypatch.setattr("app.scanner.alerts.get_arq_pool", _get_pool)
+    monkeypatch.setattr("app.scanner.alerts.get_arq_pool", AsyncMock(return_value=pool))
     module_alerts = [
         ModuleAlert(
             module_id=1,
@@ -226,7 +224,11 @@ async def test_a_real_http_post_is_actually_delivered(real_webhook_server):
 
 
 @pytest.mark.asyncio
-async def test_a_real_connection_failure_is_swallowed_not_raised():
+async def test_a_real_connection_failure_is_queued_not_raised(monkeypatch):
+    # Not the real queue: tests that empty it would wait for this job for 10 minutes.
+    pool = _FakePool()
+    monkeypatch.setattr("app.scanner.alerts.get_arq_pool", AsyncMock(return_value=pool))
+
     # Bind to grab a free port, then close it immediately -- nothing
     # listens there, so the connection attempt is a genuine, fast refusal,
     # not a mocked error or a slow timeout.
@@ -244,3 +246,5 @@ async def test_a_real_connection_failure_is_swallowed_not_raised():
     ]
 
     await send_quality_alert(f"http://127.0.0.1:{port}/hook", "/repo", module_alerts)  # must not raise
+
+    assert len(pool.jobs) == 1
