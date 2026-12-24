@@ -17,8 +17,10 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 
@@ -26,6 +28,10 @@ import httpx
 _MAX_REPORT_LENGTH = 60_000
 # Non-blocking findings listed per module; the rest is only counted.
 _MAX_OTHER_FINDINGS = 20
+
+# Of the changed files in one request: they go into the address, and servers refuse
+# one that is too long (8 KB in nginx).
+_MAX_PATHS_LENGTH = 6_000
 
 _SEVERITY_BADGE = {"blocking": "\U0001f534", "warning": "\U0001f7e0", "info": "\U0001f535"}
 
@@ -65,15 +71,32 @@ class GateResult:
 def changed_files(local_checkout: str, base_ref: str) -> list[str]:
     """Every file this PR's branch (HEAD, checked out at `local_checkout`)
     changes relative to `base_ref` -- plain `git diff`, no MageWiki call.
+    A moved file counts in both places. -z because git otherwise writes
+    "Za\\305\\274" for non-ASCII names.
     """
     output = subprocess.run(
-        ["git", "diff", "--name-only", f"{base_ref}...HEAD"],
+        ["git", "diff", "--name-only", "--no-renames", "-z", f"{base_ref}...HEAD"],
         cwd=local_checkout,
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
     ).stdout
-    return [line.strip() for line in output.splitlines() if line.strip()]
+    return [path for path in output.split("\0") if path]
+
+
+def _batches(paths: list[str]) -> Iterator[list[str]]:
+    batch: list[str] = []
+    length = 0
+    for path in paths:
+        path_length = len(quote(path, safe="")) + len("%2C")
+        if batch and length + path_length > _MAX_PATHS_LENGTH:
+            yield batch
+            batch, length = [], 0
+        batch.append(path)
+        length += path_length
+    if batch:
+        yield batch
 
 
 def fetch_findings(api_url: str, magewiki_repo_root: str, paths: list[str]) -> GateResult:
@@ -84,30 +107,49 @@ def fetch_findings(api_url: str, magewiki_repo_root: str, paths: list[str]) -> G
     /home/runner/work/..., never matches whatever path the nightly scanner
     used).
     """
-    if not paths:
-        return GateResult(modules=[], unmatched_paths=[])
-
-    response = httpx.get(
-        f"{api_url.rstrip('/')}/modules/findings-by-path",
-        params={"repo_root": magewiki_repo_root, "paths": ",".join(paths)},
-        timeout=30.0,
-    )
-    if response.status_code == 404:
-        raise UnknownStoreError(magewiki_repo_root)
-    response.raise_for_status()
-    body = response.json()
-
-    modules = [
-        ModuleFindings(
-            module_id=module["module_id"],
-            name=module["name"],
-            path=module["path"],
-            matched_paths=module["matched_paths"],
-            findings=[Finding(**finding) for finding in module["findings"]],
+    modules: dict[int, ModuleFindings] = {}
+    unmatched_paths: list[str] = []
+    for batch in _batches(paths):
+        response = httpx.get(
+            f"{api_url.rstrip('/')}/modules/findings-by-path",
+            params={"repo_root": magewiki_repo_root, "paths": ",".join(batch)},
+            timeout=30.0,
         )
-        for module in body["modules"]
-    ]
-    return GateResult(modules=modules, unmatched_paths=body["unmatched_paths"])
+        if response.status_code == 404:
+            raise UnknownStoreError(magewiki_repo_root)
+        response.raise_for_status()
+        body = response.json()
+
+        unmatched_paths += body["unmatched_paths"]
+        for module in body["modules"]:
+            if known := modules.get(module["module_id"]):
+                known.matched_paths += module["matched_paths"]
+                continue
+            modules[module["module_id"]] = ModuleFindings(
+                module_id=module["module_id"],
+                name=module["name"],
+                path=module["path"],
+                matched_paths=module["matched_paths"],
+                findings=[Finding(**finding) for finding in module["findings"]],
+            )
+    return GateResult(modules=list(modules.values()), unmatched_paths=unmatched_paths)
+
+
+def _why_nothing_was_checked(exc: Exception, args: argparse.Namespace) -> str:
+    """For the public PR comment, so without MageWiki's address."""
+    if isinstance(exc, UnknownStoreError):
+        return (
+            f"MageWiki has no scanned store at `{args.magewiki_repo_root}`. "
+            "Set the gate's repo root to the path shown on MageWiki's Repos page, or scan the store first."
+        )
+    if isinstance(exc, subprocess.CalledProcessError):
+        return (
+            f"git couldn't compare this branch with `{args.base_ref}`. "
+            "Check the base ref, and that the checkout step uses `fetch-depth: 0`."
+        )
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"MageWiki answered with an error (HTTP {exc.response.status_code})."
+    return f"MageWiki gave no usable answer ({type(exc).__name__}). Check that it is running and the API address."
 
 
 def render_report(result: GateResult) -> str:
@@ -161,22 +203,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", required=True, help="Markdown report output path")
     args = parser.parse_args(argv)
 
-    paths = changed_files(args.local_checkout, args.base_ref)
     try:
+        paths = changed_files(args.local_checkout, args.base_ref)
         result = fetch_findings(args.api_url, args.magewiki_repo_root, paths)
-    except UnknownStoreError:
+    except (UnknownStoreError, subprocess.CalledProcessError, httpx.HTTPError, ValueError) as exc:
         # Passing here would switch the gate off for good over a typo.
         failed = True
-        report = (
-            "## MageWiki PR gate\n\n"
-            f"❌ Nothing was checked: MageWiki has no scanned store at `{args.magewiki_repo_root}`. "
-            "Set the gate's repo root to the path shown on MageWiki's Repos page, or scan the store first.\n"
-        )
+        report = f"## MageWiki PR gate\n\n❌ Nothing was checked: {_why_nothing_was_checked(exc, args)}\n"
+        print(getattr(exc, "stderr", None) or repr(exc), file=sys.stderr)
     else:
         failed = result.has_blocking_finding
         report = render_report(result)
 
-    with Path(args.report).open("w") as report_file:
+    with Path(args.report).open("w", encoding="utf-8") as report_file:
         report_file.write(report)
     print(report)
 

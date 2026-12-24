@@ -19,21 +19,44 @@ class _FakeResponse:
         return self._payload
 
 
-def test_changed_files_runs_git_diff_and_splits_lines(monkeypatch):
-    captured = {}
+def _git(folder, *args):
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run(["git", *identity, *args], cwd=folder, check=True, capture_output=True)
 
-    def fake_run(cmd, cwd, check, capture_output, text):
-        captured["cmd"] = cmd
-        captured["cwd"] = cwd
-        return subprocess.CompletedProcess(cmd, 0, stdout="a/File.php\nb/Other.php\n\n", stderr="")
 
-    monkeypatch.setattr(pr_gate.subprocess, "run", fake_run)
+def test_changed_files_names_non_ascii_files_and_both_places_of_a_moved_one(tmp_path):
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / "Old.php").write_text("the same content in both places\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "base")
+    _git(tmp_path, "checkout", "-b", "pr")
+    (tmp_path / "Old.php").rename(tmp_path / "New.php")
+    (tmp_path / "Café menu.php").write_text("x")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-m", "change")
 
-    paths = pr_gate.changed_files("/repo", "origin/main")
+    assert sorted(pr_gate.changed_files(str(tmp_path), "main")) == ["New.php", "Old.php", "Café menu.php"]
 
-    assert paths == ["a/File.php", "b/Other.php"]
-    assert captured["cwd"] == "/repo"
-    assert captured["cmd"] == ["git", "diff", "--name-only", "origin/main...HEAD"]
+
+def test_many_files_are_asked_about_in_several_requests(monkeypatch):
+    requests = []
+
+    def fake_get(url, params, timeout):
+        paths = params["paths"].split(",")
+        requests.append(paths)
+        module = {"module_id": 1, "name": "A_B", "path": "a", "matched_paths": paths[1:], "findings": []}
+        return _FakeResponse({"modules": [module], "unmatched_paths": paths[:1]})
+
+    monkeypatch.setattr(pr_gate.httpx, "get", fake_get)
+    paths = [f"app/code/Acme/Module/Model/Class{i}.php" for i in range(1000)]
+
+    result = pr_gate.fetch_findings("http://api", "/store", paths)
+
+    assert [path for request in requests for path in request] == paths
+    assert all(len(str(httpx.QueryParams({"paths": ",".join(request)}))) < 7000 for request in requests)
+    [module] = result.modules
+    assert len(requests) > 1
+    assert len(module.matched_paths) + len(result.unmatched_paths) == 1000
 
 
 def test_fetch_findings_returns_empty_result_without_calling_the_api_when_there_are_no_paths(monkeypatch):
@@ -297,3 +320,39 @@ def test_render_report_never_exceeds_what_github_accepts_as_a_comment():
 
     assert len(report) < 65_536
     assert "report shortened" in report
+
+
+def _raise(exc: Exception):
+    def fail(*args, **kwargs):
+        raise exc
+
+    return fail
+
+
+@pytest.mark.parametrize(
+    ("broken", "exc", "expected"),
+    [
+        ("changed_files", subprocess.CalledProcessError(128, "git", stderr="bad revision"), "`fetch-depth: 0`"),
+        ("fetch_findings", httpx.ConnectError("http://secret-host refused"), "(ConnectError)"),
+        ("fetch_findings", ValueError("not JSON"), "(ValueError)"),
+        (
+            "fetch_findings",
+            httpx.HTTPStatusError(
+                "http://secret-host", request=httpx.Request("GET", "http://x"), response=httpx.Response(401)
+            ),
+            "(HTTP 401)",
+        ),
+    ],
+)
+def test_a_failed_check_is_explained_in_the_report(monkeypatch, tmp_path, broken, exc, expected):
+    monkeypatch.setattr(pr_gate, "changed_files", lambda local_checkout, base_ref: ["a.php"])
+    monkeypatch.setattr(pr_gate, broken, _raise(exc))
+    report_path = tmp_path / "report.md"
+    arguments = ["--local-checkout", ".", "--base-ref", "origin/main", "--api-url", "http://secret-host"]
+    arguments += ["--magewiki-repo-root", "/store", "--report", str(report_path)]
+
+    assert pr_gate.main(arguments) == 1
+    report = report_path.read_text()
+    assert "❌ Nothing was checked" in report
+    assert expected in report
+    assert "secret-host" not in report
