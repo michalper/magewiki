@@ -5460,6 +5460,13 @@ an excluded path as a pattern, so in such a store they also analysed each module
 vendor/ and Test/. The special characters now become "any one character" in the patterns.
 Migration 0066 runs the three tools once more there.
 
+**Plugin conflicts: two kinds of false alarms (recorded 2026-12-24):**
+`<plugin name="x" disabled="true"/>` without `type` switches off another module's plugin
+(Vault does it to Payment's in the frontend), and the switched-off plugin was still reported.
+The parser now collects these switches, and the check leaves such a plugin out in that area,
+or everywhere when it is switched off globally. A `before` and an `after` with the same
+sortOrder are no longer reported: Magento always runs the first one earlier.
+
 **Classes in a module's tests don't make it their owner (recorded 2026-12-24):** Klaviyo and
 Buckaroo ship stand-ins for Magento classes in Test/. The app took Klaviyo for the owner of
 `ScopeConfigInterface` and reported about 200 core modules as using it without declaring it,

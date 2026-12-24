@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from collections.abc import Set
 from dataclasses import dataclass
 
 from app.scanner.dto import QualityFinding
@@ -49,7 +50,9 @@ def _hook_kind(hook_method_name: str) -> str | None:
 
 
 def detect_plugin_conflicts(
-    plugins: list[PluginRow], class_methods: dict[str, set[str]]
+    plugins: list[PluginRow],
+    class_methods: dict[str, set[str]],
+    disabled_plugins: Set[tuple[str, str, str]] = frozenset(),
 ) -> list[tuple[int, QualityFinding]]:
     """Cross-module plugin conflicts: two or more modules each hooking the same
     (intercepted type, target method) pair, where either multiple `around`
@@ -59,6 +62,9 @@ def detect_plugin_conflicts(
     class's methods aren't known (not found in `class_methods`) is skipped
     rather than guessed at — this is a deterministic, parser-derived check,
     not an AI guess, so an uncertain case is left out rather than flagged.
+
+    `disabled_plugins` are (intercepted type, plugin name, area) switched off by any
+    module; one switched off globally doesn't run in any area.
 
     Returns one (module_id, QualityFinding) pair per module involved in each
     flagged conflict, so it surfaces on every affected module's own page.
@@ -92,6 +98,9 @@ def detect_plugin_conflicts(
             continue
         if p.plugin_class in ambiguous_classes:
             continue
+        disabled_in = {area for area in own_areas | {"global"} if (p.intercepted_type, p.plugin_name, area) in disabled_plugins}
+        if "global" in disabled_in:
+            continue
         methods = class_methods.get(p.plugin_class)
         if not methods:
             continue
@@ -109,7 +118,7 @@ def detect_plugin_conflicts(
                 sort_order=p.sort_order,
                 area=p.area,
             )
-            for scope in sorted({"global", *own_areas}) if p.area == "global" else [p.area]:
+            for scope in sorted(({"global", *own_areas} if p.area == "global" else {p.area}) - disabled_in):
                 groups[(scope, p.intercepted_type, target.lower())].append(hook)
 
     # message -> (the modules it is about, the areas it holds in). The same
@@ -160,7 +169,18 @@ def detect_plugin_conflicts(
         by_sort_order: dict[int, list[_HookEntry]] = defaultdict(list)
         for e in remaining:
             by_sort_order[e.sort_order if e.sort_order is not None else 0].append(e)
-        for sort_order, colliding in by_sort_order.items():
+        # Magento runs every `before` ahead of every `after`, so those two never
+        # compete with each other, only with an `around` or their own kind.
+        same_order = [
+            (sort_order, competing)
+            for sort_order, hooks in by_sort_order.items()
+            for competing in (
+                [hooks]
+                if any(e.kind == "around" for e in hooks)
+                else [[e for e in hooks if e.kind == kind] for kind in ("before", "after")]
+            )
+        ]
+        for sort_order, colliding in same_order:
             if len({e.module_id for e in colliding}) < 2:
                 continue
             who = ", ".join(

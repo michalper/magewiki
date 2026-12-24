@@ -102,6 +102,9 @@ class DiVirtualTypeEntry:
 class DiXmlResult:
     preferences: list[DiPreferenceEntry] = field(default_factory=list)
     plugins: list[DiPluginEntry] = field(default_factory=list)
+    # (intercepted type, plugin name, area) of every plugin switched off here, also
+    # another module's: <plugin name="x" disabled="true"/>.
+    disabled_plugins: list[tuple[str, str, str]] = field(default_factory=list)
     virtual_types: list[DiVirtualTypeEntry] = field(default_factory=list)
 
 
