@@ -606,7 +606,7 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
                 message = f"{pm.module_xml.name}: {exc}"
                 outcome.warnings.append(message)
                 # A per-module failure was previously only visible on
-                # ModuleScanOutcome.warnings, which the UI never renders — only
+                # ModuleScanOutcome.warnings, which the UI doesn't list — only
                 # the scan-level ScanResult.warnings list is shown, so a scan
                 # where every module fails looked like a silent "0 created, 0
                 # updated" success instead of a clear error. Surface it at both

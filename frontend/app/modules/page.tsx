@@ -771,6 +771,18 @@ export default function ModulesPage() {
             {scanResult.modules_updated} updated) in {scanResult.duration_seconds.toFixed(2)}s.{" "}
             {scanResult.tasks_enqueued} analysis tasks queued.
           </p>
+          {scanResult.warnings.length > 0 && (
+            <div className="rounded-2xl bg-card p-3 shadow-sm">
+              <p className="font-medium text-foreground">
+                {scanResult.warnings.length === 1 ? "1 warning" : `${scanResult.warnings.length} warnings`}
+              </p>
+              <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 break-words">
+                {scanResult.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 

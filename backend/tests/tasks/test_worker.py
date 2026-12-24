@@ -6,7 +6,13 @@ from arq.constants import default_queue_name, in_progress_key_prefix
 from arq.worker import Worker, func
 
 from app.tasks import worker as worker_module
-from app.tasks.jobs import analyze_file, embed_chunks, scan_repository_job, synthesize_module
+from app.tasks.jobs import (
+    AI_JOB_TIMEOUT_SECONDS,
+    analyze_file,
+    embed_chunks,
+    scan_repository_job,
+    synthesize_module,
+)
 from app.tasks.queue import get_arq_pool
 from app.tasks.worker import JOB_LOCK_SECONDS, SCAN_TIMEOUT_SECONDS, WorkerSettings
 
@@ -24,10 +30,15 @@ def test_scans_are_not_cut_off_after_arqs_default_five_minutes():
     assert SCAN_TIMEOUT_SECONDS >= 60 * 60
 
 
+def test_ai_jobs_record_a_timeout_before_arq_cancels_them():
+    assert all(f.timeout_s > AI_JOB_TIMEOUT_SECONDS for f in WorkerSettings.functions[:3])
+
+
 def test_worker_settings_registers_every_cron_job():
     names = {cj.coroutine.__name__ for cj in WorkerSettings.cron_jobs}
     assert names == {
         "nightly_scan_all",
+        "resume_stranded_modules",
         "refresh_magento_release_cache",
         "prune_module_history",
         "weekly_fleet_digest",
