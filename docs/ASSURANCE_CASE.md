@@ -72,9 +72,12 @@ closed (not raising) for a malformed or wrong-typed value.
 
 ## Secure design principles applied
 
-- **Fail-safe defaults**: every optional secret (`webhook_hmac_secret`,
-  `write_access_token`) defaults to empty, meaning the feature it gates is
-  *disabled*, not open with a guessable default. `is_within_scan_roots()`
+- **Fail-safe defaults**: without `webhook_hmac_secret` the scan webhook is
+  *disabled*, not open with a guessable default. `write_access_token` is the
+  exception: left empty, everyone who can reach the API can chat, scan and
+  change the AI settings, so set it on any network you share. Even then a key
+  from the environment only ever goes to its provider's own address, never to
+  one set through the API (`app/runtime_config.py`). `is_within_scan_roots()`
   with no configured scan roots allows nothing, not everything the
   container can see.
 - **Complete mediation**: `is_safe_to_read()` and `is_within_scan_roots()`

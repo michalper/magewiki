@@ -5346,6 +5346,12 @@ upgrade findings and the PR gate passed. It now uses the expired cached answer, 
 Packagist checks; without one the scan warns, and the upgrade impact page says that
 GitHub didn't answer instead of "not found". It also keeps what it fetched.
 
+**`EMBEDDING_DIMENSIONS` can be changed later (recorded 2026-12-24):** the column was
+only resized by migration `0013`, which has already run by then, so the documented
+switch to a local model left every module failing. `alembic upgrade head` now ends with
+`match_embedding_column`. It drops the chunks, which another model can't use anyway,
+and the worker embeds the modules again; the old vectors stay in `analysis_cache`.
+
 **Copies of a module in several stores are one search result (recorded 2026-12-24):**
 the same text of the same module is returned once by `hybrid_search`, with the other
 stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
@@ -5356,6 +5362,11 @@ store. Before, three stores left a third of the results for different content.
 `modules.phpcs_rules_hash` remembers the rules file. It isn't one of the hashed files,
 because each of those costs an AI analysis when it changes. Rules in another file that
 the module's file refers to aren't followed.
+
+**Version constraints are compared as Composer does it (recorded 2026-12-24):**
+`semver.py` used to drop the suffix of a version, read `>= 7.4` as exactly 7.4 and
+`dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers
+differed from composer/semver, now none do. `!=` still counts as "allows everything".
 
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
@@ -5374,3 +5385,9 @@ pasted 14,000-character stack trace took about 46 s on 17,000 classes, now 0.2 s
 name has at most length + 1 trigrams, so one too short to reach the threshold is
 skipped before the comparison; the results are identical. The trigram indexes stay
 unused: they'd need the `%` operator and a session-wide threshold.
+
+**An AI key from `.env` only goes to its provider (recorded 2026-12-24):** a call to
+an address set in Settings carries the key stored in Settings, or a stand-in, never
+none: without a key LiteLLM uses the environment's one. The older check on
+`PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
+therefore needs its key entered there too.
