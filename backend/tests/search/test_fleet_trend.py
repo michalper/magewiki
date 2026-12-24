@@ -153,3 +153,30 @@ async def test_fleet_trend_drops_a_category_from_counts_once_it_reaches_zero(db_
 
     await db_session.execute(delete(Module).where(Module.id == module.id))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_fleet_trend_has_one_point_per_scan(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    t0 = datetime.now(UTC) + timedelta(days=36520, microseconds=int(suffix, 16) % 1_000_000)
+    check_type = f"test-only-check-{suffix}"
+    modules = [await _make_module(db_session, f"{suffix}-{i}") for i in range(3)]
+    db_session.add_all(
+        ModuleHistorySnapshot(
+            module_id=module.id,
+            scanned_at=t0,
+            current_hash="hash",
+            state="up_to_date",
+            enabled=True,
+            finding_counts={check_type: 2},
+        )
+        for module in modules
+    )
+    await db_session.commit()
+
+    points = [p for p in await get_fleet_trend(db_session) if p.scanned_at == t0]
+
+    assert [p.counts[check_type] for p in points] == [6]
+
+    await db_session.execute(delete(Module).where(Module.id.in_([m.id for m in modules])))
+    await db_session.commit()
