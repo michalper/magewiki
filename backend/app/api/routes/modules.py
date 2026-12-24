@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -328,7 +329,22 @@ class FindingsByPathResponse(BaseModel):
     unmatched_paths: list[str]
 
 
+_API_KEY_RE = re.compile(r"\b(?:g?sk[-_]|AIza)[\w*-]{8,}")
+_MAX_ERROR_LENGTH = 500
+
+
+def _failure_reason(module: Module) -> str | None:
+    """Why the module's last analysis failed. A provider's answer to a wrong key
+    can repeat a part of that key, and can be very long."""
+    if module.state != "failed" or not module.last_error:
+        return None
+    reason = _API_KEY_RE.sub("[API key]", module.last_error)
+    return reason if len(reason) <= _MAX_ERROR_LENGTH else reason[:_MAX_ERROR_LENGTH] + "…"
+
+
 class ModuleDetail(ModuleSummary):
+    # None unless the module's state is "failed".
+    last_error: str | None = None
     license: list[str] | None = None
     homepage: str | None = None
     authors: list[str] = []
@@ -1224,6 +1240,7 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         repo_root=module.repo_root,
         enabled=module.enabled,
         state=module.state,
+        last_error=_failure_reason(module),
         setup_version=module.setup_version,
         license=module.license,
         homepage=module.homepage,

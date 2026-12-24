@@ -259,3 +259,31 @@ async def test_scan_returns_409_when_already_in_progress(tmp_path, monkeypatch):
 
     assert response.status_code == 409
     assert "already in progress" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_get_module_says_why_the_analysis_failed_without_the_api_key(db_session):
+    suffix = uuid.uuid4().hex[:8]
+    module = Module(
+        repo_root=f"/tmp/last-error-{suffix}",
+        name=f"Vendor_Failed{suffix}",
+        path=".",
+        source_type="standalone",
+        state="failed",
+        current_hash="h1",
+        last_scanned_at=datetime.now(UTC),
+        last_error="Incorrect API key provided: sk-" + "ab12****************cd34. " + "x" * 600,
+    )
+    db_session.add(module)
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        failed = (await client.get(f"/modules/{module.id}")).json()["last_error"]
+        # Until a new run ends, the old error stays in the database.
+        module.state = "analyzing"
+        await db_session.commit()
+        running = (await client.get(f"/modules/{module.id}")).json()["last_error"]
+
+    assert failed.startswith("Incorrect API key provided: [API key]. xxx")
+    assert len(failed) == 501
+    assert running is None
