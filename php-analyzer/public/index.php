@@ -133,12 +133,23 @@ function neon_quote(string $value): string
 // Dockerfile.
 const PHP_VERSION_IDS = ['php83' => 80300, 'php84' => 80400, 'php85' => 80500];
 
+// Whether the scanned code comes with Magento itself: installed by Composer, or
+// a checkout of the magento2 repository.
+function has_real_magento(string $magentoRoot): bool
+{
+    return is_dir($magentoRoot . '/vendor/magento/framework')
+        || is_dir($magentoRoot . '/lib/internal/Magento/Framework');
+}
+
 function _run_phpstan_with_bootstrap(
     string $root, string $modulePath, string $magentoRoot, string $autoloadFile, string $phpBinary,
     array $skipFiles = []
 ): ?array {
     $overlayPath = tempnam(sys_get_temp_dir(), 'phpstan_overlay_') . '.neon';
     $phpVersionId = PHP_VERSION_IDS[$phpBinary] ?? PHP_VERSION_IDS['php84'];
+    // The stub's empty stand-ins win over the real classes, so with a real
+    // Magento loaded they only hide its methods and constants.
+    $needsStub = $autoloadFile === $root . '/noop-autoload.php' || !has_real_magento($magentoRoot);
     file_put_contents(
         $overlayPath,
         "includes:\n    - " . neon_quote($root . '/phpstan.neon') . "\n" .
@@ -146,6 +157,7 @@ function _run_phpstan_with_bootstrap(
         "    phpVersion: $phpVersionId\n" .
         "    magento:\n        magentoRoot: " . neon_quote($magentoRoot) . "\n" .
         "    bootstrapFiles:\n        - " . neon_quote($autoloadFile) . "\n" .
+        ($needsStub ? "    scanFiles:\n        - " . neon_quote($root . '/magento-core.stub') . "\n" : '') .
         // The module's own nested vendor/ and Test/ only, see phpstan.neon.
         // Test/ is Magento's standard test layout: PHPUnit mock chains are a
         // different concern than the production code these findings are about,
