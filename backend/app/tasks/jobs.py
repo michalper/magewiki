@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from arq import Retry
+from arq.constants import job_key_prefix
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -81,6 +82,8 @@ _EMBED_BATCH_SIZE = 64
 # request/job while a large fleet's nightly scan is running.
 _NIGHTLY_SCAN_CONCURRENCY = 5
 _MAX_NIGHTLY_RETRIES = 3
+# Long enough for a local model on a CPU answering several jobs at once.
+AI_JOB_TIMEOUT_SECONDS = 30 * 60
 SCAN_RETRY_SECONDS = 30
 
 
@@ -97,9 +100,13 @@ async def fail_module_on_error(module_id: int, module_current_hash: str) -> Asyn
     its own job, so one provider outage would otherwise use up all nightly
     retries (see nightly_scan_all) at once. Each new run moves the module out of
     "failed" first, so only the first failing job of a run counts.
+
+    Stops the job after AI_JOB_TIMEOUT_SECONDS itself: arq's own timeout cancels
+    it, just like a worker shutdown does, and leaves no error to record.
     """
     try:
-        yield
+        async with asyncio.timeout(AI_JOB_TIMEOUT_SECONDS):
+            yield
     except Exception as exc:
         async with async_session_factory() as session:
             await session.execute(
@@ -108,7 +115,8 @@ async def fail_module_on_error(module_id: int, module_current_hash: str) -> Asyn
                 .values(
                     state="failed",
                     retry_count=case((Module.state == "failed", Module.retry_count), else_=Module.retry_count + 1),
-                    last_error=str(exc),
+                    # A TimeoutError has no text of its own.
+                    last_error=str(exc) or f"No answer within {AI_JOB_TIMEOUT_SECONDS // 60} minutes",
                 )
             )
             await session.commit()
@@ -523,6 +531,33 @@ async def nightly_scan_all(ctx: dict[str, Any]) -> None:
                 await resume_modules(failed, session)
     except Exception:
         logger.exception("nightly_scan_all: retrying failed modules failed")
+
+
+async def resume_stranded_modules(ctx: dict[str, Any]) -> None:
+    """Cron: continue modules that wait for a job that no longer exists. Their jobs
+    are lost when Redis is recreated (`make down`), or dropped by arq after a day
+    in the queue, and a scan only queues files that changed. Modules paused by the
+    budget continue here too, once there is budget again: next month, or after the
+    limit was raised.
+    """
+    pool = await get_arq_pool()
+    # Read before the modules: a job that ends in between has moved its module on.
+    # Ids look like analyze:<module id>:..., see app/tasks/queue.py.
+    modules_with_jobs = {
+        parts[1]
+        async for key in pool.scan_iter(match=f"{job_key_prefix}*", count=1000)
+        if len(parts := key.decode().removeprefix(job_key_prefix).split(":")) > 1
+        and parts[0] in ("analyze", "synthesize", "embed")
+    }
+    async with async_session_factory() as session:
+        states = ["pending", "analyzing", "embedding"]
+        if not await is_budget_exceeded(session):
+            states.append("paused_budget")
+        waiting = (await session.scalars(select(Module).where(Module.state.in_(states)))).all()
+        stranded = [module for module in waiting if str(module.id) not in modules_with_jobs]
+        if stranded:
+            logger.info("resume_stranded_modules: continuing %d module(s)", len(stranded))
+            await resume_modules(stranded, session)
 
 
 async def refresh_magento_release_cache(ctx: dict[str, Any]) -> None:

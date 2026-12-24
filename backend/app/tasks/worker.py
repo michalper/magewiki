@@ -10,12 +10,14 @@ from arq.worker import Function, func
 
 from app.config import settings
 from app.tasks.jobs import (
+    AI_JOB_TIMEOUT_SECONDS,
     SCAN_RETRY_SECONDS,
     analyze_file,
     embed_chunks,
     nightly_scan_all,
     prune_module_history,
     refresh_magento_release_cache,
+    resume_stranded_modules,
     scan_repository_job,
     synthesize_module,
     weekly_fleet_digest,
@@ -24,6 +26,9 @@ from app.tasks.jobs import (
 # arq stops a job after 5 minutes unless told otherwise. A scan with the PHP checks
 # of a full Magento takes far longer: it was cut off with 31 of 223 modules saved.
 SCAN_TIMEOUT_SECONDS = 4 * 60 * 60
+
+# Later than the jobs' own timeout, which records an error on the module.
+_AI_JOB_ARQ_TIMEOUT = AI_JOB_TIMEOUT_SECONDS + 60
 
 # arq locks a running job for as long as the longest timeout of any job, so every
 # job of a killed worker would wait 4 hours. Locked for 5 minutes at a time
@@ -58,9 +63,9 @@ class WorkerSettings:
     # scan_repository_job too: a push within an hour of the previous one was
     # dropped as a duplicate and its changes stayed unseen until the nightly scan.
     functions: ClassVar[list[WorkerCoroutine | Function]] = [
-        func(analyze_file, keep_result=0),
-        func(synthesize_module, keep_result=0),
-        func(embed_chunks, keep_result=0),
+        func(analyze_file, timeout=_AI_JOB_ARQ_TIMEOUT, keep_result=0),
+        func(synthesize_module, timeout=_AI_JOB_ARQ_TIMEOUT, keep_result=0),
+        func(embed_chunks, timeout=_AI_JOB_ARQ_TIMEOUT, keep_result=0),
         func(
             scan_repository_job,
             timeout=SCAN_TIMEOUT_SECONDS,
@@ -71,6 +76,7 @@ class WorkerSettings:
     ]
     cron_jobs: ClassVar[list[CronJob]] = [
         cron(nightly_scan_all, hour=3, minute=0, timeout=SCAN_TIMEOUT_SECONDS),
+        cron(resume_stranded_modules, minute=set(range(0, 60, 10)), run_at_startup=True),
         cron(refresh_magento_release_cache, hour=2, minute=30),
         cron(prune_module_history, hour=4, minute=0),
         cron(weekly_fleet_digest, weekday="mon", hour=7, minute=0),
