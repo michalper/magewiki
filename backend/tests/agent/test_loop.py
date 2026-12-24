@@ -1,9 +1,11 @@
+import asyncio
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import delete, select
 
 from app.agent import loop as loop_module
@@ -891,3 +893,54 @@ async def test_a_tool_result_stays_as_it_is_with_a_single_store():
     result = {"results": [{"module_id": 1}]}
     await loop_module._name_stores(_OneStore(), result)
     assert result == {"results": [{"module_id": 1}]}
+
+
+async def _budget_left(session):
+    return False
+
+
+@pytest.mark.asyncio
+async def test_the_cost_of_an_answer_the_user_did_not_wait_for_is_recorded(db_session, monkeypatch):
+    """Leaving the page closes the generator in the middle of the stream, before
+    the provider's own usage numbers arrive at its end."""
+    monkeypatch.setattr(loop_module, "is_budget_exceeded", _budget_left)
+
+    async def fake_acompletion(**kwargs):
+        return _fake_stream(["Hello", " world"]) if kwargs.get("stream") else _direct_answer_response()
+
+    monkeypatch.setattr(loop_module.litellm, "acompletion", fake_acompletion)
+    await db_session.execute(delete(AnalysisCache).where(AnalysisCache.kind == "chat"))
+    await db_session.commit()
+
+    events = run_agent(db_session, [{"role": "user", "content": "hi"}], "dev")
+    async for event in events:
+        if event["event"] == "token":
+            break
+    await events.aclose()
+    await asyncio.gather(*loop_module._cost_tasks)
+
+    rows = (await db_session.scalars(select(AnalysisCache).where(AnalysisCache.kind == "chat"))).all()
+    *tool_rounds, answer = sorted(rows, key=lambda row: row.id)
+    assert [row.tokens_in for row in tool_rounds] == [10, 10]
+    assert answer.tokens_in > 100  # the system prompt alone is longer
+    assert answer.tokens_out > 0
+
+
+@pytest.mark.asyncio
+async def test_the_chat_goes_on_after_a_database_error_in_a_tool(db_session, monkeypatch):
+    monkeypatch.setattr(loop_module, "is_budget_exceeded", _budget_left)
+
+    async def broken_tool(session, **kwargs):
+        await session.execute(sa.text("SELECT 1/0"))
+
+    monkeypatch.setitem(loop_module.TOOL_FUNCTIONS, "list_modules", broken_tool)
+    responses = [_tool_call_response("list_modules", {}), _direct_answer_response()]
+
+    async def fake_acompletion(**kwargs):
+        return _fake_stream(["ok"]) if kwargs.get("stream") else responses.pop(0)
+
+    monkeypatch.setattr(loop_module.litellm, "acompletion", fake_acompletion)
+
+    events = [e async for e in run_agent(db_session, [{"role": "user", "content": "hi"}], "dev")]
+
+    assert events[-1]["event"] == "done"
