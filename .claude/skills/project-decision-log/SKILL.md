@@ -5368,3 +5368,9 @@ pasted 14,000-character stack trace took about 46 s on 17,000 classes, now 0.2 s
 name has at most length + 1 trigrams, so one too short to reach the threshold is
 skipped before the comparison; the results are identical. The trigram indexes stay
 unused: they'd need the `%` operator and a session-wide threshold.
+
+**An AI key from `.env` only goes to its provider (recorded 2026-12-24):** a call to
+an address set in Settings carries the key stored in Settings, or a stand-in, never
+none: without a key LiteLLM uses the environment's one. The older check on
+`PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
+therefore needs its key entered there too.
