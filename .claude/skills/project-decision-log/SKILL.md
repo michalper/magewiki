@@ -5417,3 +5417,10 @@ module lost its conflict findings when it was saved, and they came back only aft
 last module. Closing the tab in between left a 760-module store with 70 of 1686 until the
 next complete scan. Now each check replaces its own findings at the end
 (`_CROSS_MODULE_CHECK_TYPES`). The scan itself still ends with the tab.
+
+**The search index follows plugins and observers declared elsewhere (recorded
+2026-12-24):** another module's di.xml can turn a class into a plugin while no file of the
+class's own module changes. The scan updated the class, but its methods stayed out of the
+search index. A module whose indexed method files differ from its hook classes now gets its
+index rebuilt, which embeds only new texts. Its description isn't written again: that
+would be a paid LLM call for an unchanged module.
