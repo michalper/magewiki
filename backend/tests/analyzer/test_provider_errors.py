@@ -9,7 +9,8 @@ _ARGS = {"message": "Incorrect API key provided: sk-secret", "llm_provider": "op
 @pytest.mark.parametrize(
     ("exc", "expected"),
     [
-        (litellm.AuthenticationError(**_ARGS), "The AI provider rejected the API key"),
+        (litellm.AuthenticationError(**_ARGS), "The AI provider needs a correct API key"),
+        (litellm.InternalServerError(**_ARGS | {"message": "Missing credentials. sk-secret"}), "a correct API key"),
         (litellm.NotFoundError(**_ARGS), "Check the model name"),
         (litellm.BadRequestError(**_ARGS), "Check the model name"),
         (litellm.RateLimitError(**_ARGS), "no credit left"),

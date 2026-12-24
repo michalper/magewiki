@@ -7,8 +7,9 @@ def explain_provider_error(exc: Exception, service: str) -> str | None:
     text stays in the log: it can quote part of the key."""
     if not isinstance(exc, openai.APIError):
         return None
-    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return f"The {service} provider rejected the API key. Set a correct one on the Settings page or in .env."
+    # Without any OpenAI key LiteLLM raises an InternalServerError that says this.
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)) or "Missing credentials" in str(exc):
+        return f"The {service} provider needs a correct API key. Set it on the Settings page or in .env."
     if isinstance(exc, (openai.NotFoundError, openai.BadRequestError)):
         return (
             f"The {service} provider rejected the request. Check the model name on the Settings page or in .env. "

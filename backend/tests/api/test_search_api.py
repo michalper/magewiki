@@ -82,4 +82,4 @@ async def test_search_says_when_the_embedding_key_is_wrong(monkeypatch):
         response = await client.get("/search", params={"q": "Klaviyo"})
 
     assert response.status_code == 503
-    assert "The embedding provider rejected the API key" in response.json()["detail"]
+    assert "The embedding provider needs a correct API key" in response.json()["detail"]

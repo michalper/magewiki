@@ -140,4 +140,4 @@ async def test_chat_says_when_the_api_key_is_wrong(monkeypatch):
 
     [(event, data)] = _parse_sse(response.text)
     assert event == "error"
-    assert "rejected the API key" in data
+    assert "needs a correct API key" in data
