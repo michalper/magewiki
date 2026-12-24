@@ -5351,6 +5351,11 @@ store. Before, three stores left a third of the results for different content.
 because each of those costs an AI analysis when it changes. Rules in another file that
 the module's file refers to aren't followed.
 
+**Version constraints are compared as Composer does it (recorded 2026-12-24):**
+`semver.py` used to drop the suffix of a version, read `>= 7.4` as exactly 7.4 and
+`dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers
+differed from composer/semver, now none do. `!=` still counts as "allows everything".
+
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
 - **PhpMetrics gets a list of files, not a directory.** In a directory it skips every
