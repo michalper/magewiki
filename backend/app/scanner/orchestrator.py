@@ -786,13 +786,19 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     module_alerts = await write_history_snapshots(session, root, settings.alert_check_type_tuple)
     await send_quality_alert(settings.alert_webhook_url, str(root), module_alerts)
 
-    unchecked = [m for m in result.modules if m.php_checks_not_run]
-    if unchecked:
-        # One line for the whole scan: an unreachable sidecar affects every module.
-        tools = sorted({tool for m in unchecked for tool in m.php_checks_not_run})
-        names = ", ".join(m.name for m in unchecked[:3]) + (", ..." if len(unchecked) > 3 else "")
+    unchecked: dict[str, list[str]] = defaultdict(list)
+    for m in result.modules:
+        for tool in m.php_checks_not_run:
+            unchecked[tool].append(m.name)
+    # One line for all tools that failed on the same modules: an unreachable sidecar
+    # affects every tool and every module.
+    tools_by_modules: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for tool in sorted(unchecked):
+        tools_by_modules[tuple(unchecked[tool])].append(tool)
+    for module_names, tools in tools_by_modules.items():
+        names = ", ".join(module_names[:3]) + (", ..." if len(module_names) > 3 else "")
         result.warnings.append(
-            f"PHP checks ({', '.join(tools)}) gave no result for {len(unchecked)} module(s): {names}. "
+            f"PHP checks ({', '.join(tools)}) gave no result for {len(module_names)} module(s): {names}. "
             "Their findings are incomplete; the next scan tries again."
         )
 
