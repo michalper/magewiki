@@ -12,6 +12,20 @@ spec:
       labels:
         app: api
     spec:
+      # Here and not in a Job: a Job can't be changed or run again under the same
+      # name, so the second `kubectl apply` failed and an upgrade didn't migrate.
+      # Its own loop until Postgres is up: Kubernetes waits longer and longer
+      # between restarts, up to 5 minutes.
+      initContainers:
+        - name: migrate
+          image: magewiki-backend:dev
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "until alembic upgrade head; do sleep 3; done"]
+          envFrom:
+            - configMapRef:
+                name: magewiki-config
+            - secretRef:
+                name: magewiki-secrets
       containers:
         - name: api
           image: magewiki-backend:dev

@@ -126,6 +126,7 @@ test("scanning shows the access-token prompt on a 401 and retries with the enter
           modules_updated: 1,
           duration_seconds: 0.12,
           tasks_enqueued: 0,
+          warnings: [],
         },
       })}\n\n`,
     );

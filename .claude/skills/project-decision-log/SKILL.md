@@ -5263,6 +5263,17 @@ loses Redis, so a short Redis restart used to end the worker for good while
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
 
+**Missing results are shown where the numbers are (recorded 2026-12-24):** the scan
+result on the Modules page lists the scan's warnings, and Stats says for how many
+modules the PHP checks are incomplete. Before, only the page of a single module
+said so, and a scan without the PHP sidecar looked like a store without problems.
+
+**A scan survives leaving the Modules page (recorded 2026-12-24):** the page used
+to abort its scan on unmount, so the store lock wasn't held for nobody. With
+`cacheComponents` Next only hides a visited page and keeps its state, so this
+cancelled the scan of a user who looked at another page and left the button on
+"Scanning..." for good. The stream now runs on; closing the tab still ends it.
+
 **Job locks are renewed, not long (recorded 2026-12-24):** arq locks every running
 job for the longest timeout of any job. With the 4-hour scan timeout, all jobs of a
 killed worker waited 4 hours and `resume-stuck` re-queued them without effect. The
@@ -5281,3 +5292,32 @@ the provider bills it, and the monthly budget didn't see it. Every tool round is
 recorded right after its response. A final answer that is cut off has no usage numbers
 (they come at the end of the stream), so its tokens are counted locally. The one gap
 left is a tool round cancelled before its response arrives.
+
+**Kubernetes: a second `kubectl apply` works (recorded 2026-12-24):**
+
+- **The api pod migrates in an init container**, the worker waits for it. The
+  former `migrate` Job couldn't be changed by a second apply, and as a completed
+  Job it didn't run again on an upgrade.
+- **Postgres uses `strategy: Recreate`.** A changed secret restarts it, and the
+  default starts the new pod next to the old one: two servers on one volume, which
+  corrupted the database in a test.
+- **The demo scan needs `MAGEWIKI_SCAN_ROOT_1`** in the ConfigMap, because scanning
+  outside the configured folders is refused, and it sends `WRITE_ACCESS_TOKEN`.
+  The `k8s-smoke` CI job runs it, with and without a token.
+
+**Modules don't wait forever for a lost job (recorded 2026-12-24):**
+
+- **`resume_stranded_modules` runs at worker start and every 10 minutes.** A module
+  in `pending`/`analyzing`/`embedding` without a job in Redis is continued. The
+  queue isn't persistent, arq drops a job after a day in the queue, and a scan only
+  queues changed files, so nothing else picked such a module up.
+- **`paused_budget` modules continue there too**, once the budget isn't exceeded.
+  `failed` ones stay with the nightly retry, which is limited.
+- **AI jobs time out by themselves, after 30 minutes.** arq's timeout (5 minutes
+  before) cancels a job exactly like a worker shutdown, so no error was recorded.
+
+**Copies of a module in several stores are one search result (recorded 2026-12-24):**
+the same text of the same module is returned once by `hybrid_search`, with the other
+stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
+modules and duplicate pairs count a module once, and prefer the copy from the same
+store. Before, three stores left a third of the results for different content.

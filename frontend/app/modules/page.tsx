@@ -101,9 +101,8 @@ async function fetchScanRoots(): Promise<ScanRootsResponse> {
 async function streamScan(
   path: string,
   onEvent: (event: ScanStreamEvent) => void,
-  signal?: AbortSignal,
 ): Promise<void> {
-  await streamSse<ScanStreamEvent>(`${apiUrl()}/scan/stream`, { path }, onEvent, signal);
+  await streamSse<ScanStreamEvent>(`${apiUrl()}/scan/stream`, { path }, onEvent);
 }
 
 // A plain <select>'s own dropdown arrow is drawn by the browser/OS, not by
@@ -520,18 +519,10 @@ export default function ModulesPage() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanNeedsToken, setScanNeedsToken] = useState(false);
   const scanLogRef = useRef<HTMLDivElement>(null);
-  const scanAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     scanLogRef.current?.scrollTo({ top: scanLogRef.current.scrollHeight });
   }, [scanLog]);
-
-  useEffect(() => {
-    // Navigating away mid-scan must not leave the backend's scan (and the
-    // whole-scan advisory lock it holds for its duration) running after the
-    // page that was listening for its progress is gone.
-    return () => scanAbortControllerRef.current?.abort();
-  }, []);
 
   async function startScan() {
     // No guard here against a blank path or an already-running scan -- the
@@ -546,9 +537,8 @@ export default function ModulesPage() {
     setScanError(null);
     setScanNeedsToken(false);
 
-    const controller = new AbortController();
-    scanAbortControllerRef.current = controller;
-
+    // Not aborted when the user opens another page: the scan goes on, and Next
+    // keeps this page's state, so its progress is still here on the way back.
     let eventsSinceRefresh = 0;
     try {
       await streamScan(trimmed, (event) => {
@@ -594,13 +584,9 @@ export default function ModulesPage() {
             setScanError(event.detail);
           }
         }
-      }, controller.signal);
+      });
     } catch (err) {
-      // An intentional abort (navigating away) isn't a failure worth showing —
-      // the controls it would update may not even be mounted anymore.
-      if ((err as Error).name === "AbortError") {
-        // no-op
-      } else if (err instanceof AccessTokenRequiredError) {
+      if (err instanceof AccessTokenRequiredError) {
         setScanStatus("idle");
         setScanNeedsToken(true);
       } else {
@@ -680,7 +666,7 @@ export default function ModulesPage() {
       {repoFilter && (
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Filtering by repo:</span>
-          <span className="font-mono">{repoFilter}</span>
+          <span className="font-mono min-w-0 break-all">{repoFilter}</span>
           <button type="button" onClick={() => clearQueryParam("repo")} className="text-primary hover:underline">
             Clear
           </button>
@@ -741,7 +727,7 @@ export default function ModulesPage() {
       {scanRootsQuery.data &&
         (scanRootsQuery.data.scan_roots.length > 0 ? (
           <p className="text-xs text-muted-foreground -mt-4">
-            Scannable under: <span className="font-mono">{scanRootsQuery.data.scan_roots.join(", ")}</span>
+            Scannable under: <span className="font-mono break-all">{scanRootsQuery.data.scan_roots.join(", ")}</span>
           </p>
         ) : (
           <p className="text-xs text-muted-foreground -mt-4">
@@ -785,6 +771,18 @@ export default function ModulesPage() {
             {scanResult.modules_updated} updated) in {scanResult.duration_seconds.toFixed(2)}s.{" "}
             {scanResult.tasks_enqueued} analysis tasks queued.
           </p>
+          {scanResult.warnings.length > 0 && (
+            <div className="rounded-2xl bg-card p-3 shadow-sm">
+              <p className="font-medium text-foreground">
+                {scanResult.warnings.length === 1 ? "1 warning" : `${scanResult.warnings.length} warnings`}
+              </p>
+              <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5 break-words">
+                {scanResult.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 

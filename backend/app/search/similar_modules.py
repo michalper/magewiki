@@ -7,39 +7,55 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # semantic signal -- comparing two already-stored vectors directly, so
 # (unlike hybrid_search) no query embedding needs to be computed/formatted
 # as a string literal here.
+#
+# A module installed in several stores counts once, preferably as the copy from
+# the same store as the module it is compared with.
 _SIMILAR_SQL = text("""
 WITH target AS (
-    SELECT c.module_id, c.embedding, COALESCE(m.composer_name, m.name) AS identity
+    SELECT c.module_id, c.embedding, m.repo_root, COALESCE(m.composer_name, m.name) AS identity
     FROM chunks c
     JOIN modules m ON m.id = c.module_id
     WHERE c.module_id = :module_id AND c.chunk_type = 'module'
+),
+one_per_module AS (
+    SELECT DISTINCT ON (COALESCE(m.composer_name, m.name))
+           c.module_id, m.name, m.repo_root, m.composer_name,
+           1 - (c.embedding <=> target.embedding) AS similarity
+    FROM chunks c
+    JOIN target ON true
+    JOIN modules m ON m.id = c.module_id
+    WHERE c.chunk_type = 'module'
+      AND c.module_id != target.module_id
+      AND COALESCE(m.composer_name, m.name) != target.identity
+      AND 1 - (c.embedding <=> target.embedding) >= :min_similarity
+    ORDER BY COALESCE(m.composer_name, m.name), m.repo_root = target.repo_root DESC, similarity DESC, c.module_id
 )
-SELECT c.module_id, m.name, m.repo_root, m.composer_name,
-       1 - (c.embedding <=> target.embedding) AS similarity
-FROM chunks c
-JOIN target ON true
-JOIN modules m ON m.id = c.module_id
-WHERE c.chunk_type = 'module'
-  AND c.module_id != target.module_id
-  AND COALESCE(m.composer_name, m.name) != target.identity
-  AND 1 - (c.embedding <=> target.embedding) >= :min_similarity
-ORDER BY c.embedding <=> target.embedding
+SELECT * FROM one_per_module
+ORDER BY similarity DESC, module_id
 LIMIT :limit
 """)
 
 
 _DUPLICATE_PAIRS_SQL = text("""
-SELECT c1.module_id AS a_id, m1.name AS a_name, m1.composer_name AS a_composer,
-       c2.module_id AS b_id, m2.name AS b_name, m2.composer_name AS b_composer,
-       1 - (c1.embedding <=> c2.embedding) AS similarity
-FROM chunks c1
-JOIN chunks c2 ON c2.chunk_type = 'module' AND c2.module_id > c1.module_id
-JOIN modules m1 ON m1.id = c1.module_id
-JOIN modules m2 ON m2.id = c2.module_id
-WHERE c1.chunk_type = 'module'
-  AND COALESCE(m1.composer_name, m1.name) != COALESCE(m2.composer_name, m2.name)
-  AND 1 - (c1.embedding <=> c2.embedding) >= :min_similarity
-ORDER BY similarity DESC
+WITH module_chunks AS (
+    SELECT c.module_id, c.embedding, m.name, m.composer_name, m.repo_root,
+           COALESCE(m.composer_name, m.name) AS identity
+    FROM chunks c
+    JOIN modules m ON m.id = c.module_id
+    WHERE c.chunk_type = 'module'
+),
+one_per_pair AS (
+    SELECT DISTINCT ON (a.identity, b.identity)
+           a.module_id AS a_id, a.name AS a_name, a.composer_name AS a_composer,
+           b.module_id AS b_id, b.name AS b_name, b.composer_name AS b_composer,
+           1 - (a.embedding <=> b.embedding) AS similarity
+    FROM module_chunks a
+    JOIN module_chunks b ON a.identity < b.identity
+    WHERE 1 - (a.embedding <=> b.embedding) >= :min_similarity
+    ORDER BY a.identity, b.identity, a.repo_root = b.repo_root DESC, similarity DESC, a.module_id, b.module_id
+)
+SELECT * FROM one_per_pair
+ORDER BY similarity DESC, a_id, b_id
 LIMIT :limit
 """)
 
@@ -112,9 +128,9 @@ async def find_duplicate_module_pairs(
     """Every pair of modules fleet-wide whose module-level embeddings are
     close but aren't the same vendor/package -- the same relationship
     find_similar_modules surfaces one module at a time, computed for the
-    whole fleet at once (e.g. for a "possible duplicates" overview). `c2.
-    module_id > c1.module_id` in the self-join rules out both self-pairs
-    and mirrored duplicates (A,B and B,A). Like find_similar_modules, the
+    whole fleet at once (e.g. for a "possible duplicates" overview).
+    `a.identity < b.identity` in the self-join rules out self-pairs, copies
+    of one module and mirrored duplicates (A,B and B,A). Like find_similar_modules, the
     min_similarity cutoff and the same-vendor/package exclusion are both
     in the query's WHERE clause, so `LIMIT :limit` is exact.
     """

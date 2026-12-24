@@ -11,3 +11,6 @@ data:
   OLLAMA_BASE_URL: ""
   NEXT_PUBLIC_API_URL: http://localhost:8080
   PHP_ANALYZER_URL: http://php-analyzer:8080
+  # Nothing can be scanned outside these folders. This one is inside the backend
+  # image and holds the demo store; add _2 and _3 for stores you mount yourself.
+  MAGEWIKI_SCAN_ROOT_1: /app/tests/fixtures
