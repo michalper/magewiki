@@ -583,6 +583,9 @@ export default function ModuleDetailClient({ id }: { id: string }) {
             )}
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm pt-1 border-t border-border/50">
+              <dt className="text-muted-foreground pt-1.5">Store</dt>
+              <dd className="pt-1.5 break-all">{moduleQuery.data.repo_root}</dd>
+
               <dt className="text-muted-foreground pt-1.5">Composer</dt>
               <dd className="pt-1.5">{moduleQuery.data.composer_name ?? "—"}</dd>
 

@@ -248,3 +248,16 @@ test("Export CSV respects an active filter instead of exporting everything", asy
   expect(csv.trim().split("\n")).toHaveLength(1);
   expect(csv).not.toContain("Vendor_Module");
 });
+
+test("a module says which store it is from", async ({ page }) => {
+  const response = await page.request.get(`${process.env.PLAYWRIGHT_API_URL ?? "http://localhost:8000"}/repos`);
+  test.skip((await response.json()).length < 2, "MAGEWIKI_SCAN_ROOT_2 not configured for this run");
+
+  await page.goto("/modules");
+  await page.getByLabel("Search modules").fill("Vendor_ConflictA");
+  const row = page.getByRole("row").filter({ hasText: "Vendor_ConflictA" });
+  await expect(row.getByText("conflict-store", { exact: true })).toBeVisible();
+
+  await row.getByRole("link", { name: "Vendor_ConflictA" }).click();
+  await expect(page.getByText(/^\/.*\/conflict-store$/)).toBeVisible();
+});

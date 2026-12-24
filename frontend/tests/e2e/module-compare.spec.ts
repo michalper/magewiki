@@ -63,4 +63,5 @@ test("the compare page shows a module picker when a/b aren't both set", async ({
 
   await expect(page.getByText("Module A")).toBeVisible();
   await expect(page.getByText("Module B")).toBeVisible();
+  await expect(page.getByRole("option", { name: "Vendor_ConflictA (conflict-store)" })).toHaveCount(2);
 });

@@ -5329,6 +5329,12 @@ left is a tool round cancelled before its response arrives.
 - **AI jobs time out by themselves, after 30 minutes.** arq's timeout (5 minutes
   before) cancels a job exactly like a worker shutdown, so no error was recorded.
 
+**The UI names a module's store (recorded 2026-12-24):** the list, the compare picker
+and the chat's sources show it once there are several stores, without the folders all
+of them share (`lib/store-label.ts`); the module page, the compare columns and the CSV
+export always do. The chat's `sources` event carries `repo_root` under the same rule
+as the tool results (`_name_stores`).
+
 **Copies of a module in several stores are one search result (recorded 2026-12-24):**
 the same text of the same module is returned once by `hybrid_search`, with the other
 stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar

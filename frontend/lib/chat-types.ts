@@ -9,6 +9,8 @@ export type Source = {
   module_id: number;
   module_name: string;
   relative_path: string | null;
+  // Only set once several stores are scanned.
+  repo_root?: string;
   // Retrieval-debugging detail -- only set for a source that came from the
   // hybrid-search tool; every other tool (get_module, find_by_class, ...) has
   // no ranking signal of its own, so these are null for those.

@@ -9,6 +9,7 @@ import { TagBadge } from "@/components/tag-badge";
 import { QualityBadges } from "@/components/quality-badges";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { apiFetch } from "@/lib/api";
+import { storeLabel } from "@/lib/store-label";
 import { notifyQueryParamChange, useQueryParam } from "@/lib/use-query-param";
 import type { components } from "@/lib/api-types";
 
@@ -86,6 +87,8 @@ function ModuleColumn({ module, allModules }: { module: ModuleDetail; allModules
       </div>
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        <dt className="text-muted-foreground pt-1.5">Store</dt>
+        <dd className="pt-1.5 break-all">{module.repo_root}</dd>
         <dt className="text-muted-foreground pt-1.5">Composer</dt>
         <dd className="pt-1.5">{module.composer_name ?? "—"}</dd>
       </dl>
@@ -122,6 +125,7 @@ function ModulePicker({ label, value, onPick, options }: {
   onPick: (id: string) => void;
   options: ModuleSummary[];
 }) {
+  const roots = [...new Set(options.map((m) => m.repo_root))];
   return (
     <label className="flex flex-col gap-1 text-sm">
       <span className="text-muted-foreground">{label}</span>
@@ -135,7 +139,7 @@ function ModulePicker({ label, value, onPick, options }: {
         </option>
         {options.map((m) => (
           <option key={m.id} value={m.id}>
-            {m.name}
+            {roots.length > 1 ? `${m.name} (${storeLabel(m.repo_root, roots)})` : m.name}
           </option>
         ))}
       </select>

@@ -77,6 +77,18 @@ describe("CompareClient", () => {
     expect(screen.getByText("Module B")).toBeInTheDocument();
   });
 
+  it("names the store in the picker when there are several", async () => {
+    setSearch("");
+    fetchMock.mockResolvedValue({
+      total: 2,
+      modules: [moduleDetail({ id: 1, repo_root: "/sites/a" }), moduleDetail({ id: 2, repo_root: "/sites/b" })],
+    });
+
+    renderWithQueryClient(<CompareClient />);
+
+    await waitFor(() => expect(screen.getAllByRole("option", { name: /\(b\)$/ })).toHaveLength(2));
+  });
+
   it("renders both modules side by side, each with their own real findings", async () => {
     setSearch("?a=1&b=2");
     fetchMock.mockImplementation(async (path: string) => {

@@ -123,14 +123,17 @@ function mockApi({
   modules = [mod()],
   scanRoots = { scan_roots: ["/sites"] },
   detail,
+  repos = [],
 }: {
   modules?: MockModule[];
   scanRoots?: { scan_roots: string[] };
   detail?: Record<string, unknown>;
+  repos?: { repo_root: string }[];
 } = {}) {
   fetchMock.mockImplementation(async (path: string) => {
     if (path.startsWith("/modules?")) return simulateModulesEndpoint(modules, path.split("?")[1]);
     if (path === "/scan-roots") return scanRoots;
+    if (path === "/repos") return repos;
     if (path.startsWith("/modules/")) return detail ?? { quality_findings: [] };
     throw new Error(`unexpected path: ${path}`);
   });
@@ -158,10 +161,25 @@ describe("ModulesPage", () => {
   it("shows an error state", async () => {
     fetchMock.mockImplementation(async (path: string) => {
       if (path.startsWith("/modules?")) throw new Error("boom");
-      return { scan_roots: [] };
+      return path === "/repos" ? [] : { scan_roots: [] };
     });
     renderWithQueryClient(<ModulesPage />);
     await waitFor(() => expect(screen.getByText("Failed to load modules.")).toBeInTheDocument());
+  });
+
+  it("names the store of each module only when there are several", async () => {
+    const modules = [mod(), mod({ id: 2, repo_root: "/sites/store-b" })];
+    mockApi({ modules, repos: [{ repo_root: "/sites/store-a" }, { repo_root: "/sites/store-b" }] });
+    const { unmount } = renderWithQueryClient(<ModulesPage />);
+    // One in the table and one in the phone layout, both in the DOM here.
+    await waitFor(() => expect(screen.getAllByText(/store-b$/)).toHaveLength(2));
+    expect(screen.getByTitle("/sites/store-a")).toHaveTextContent("store-a");
+    unmount();
+
+    mockApi({ repos: [{ repo_root: "/sites/store-a" }] });
+    renderWithQueryClient(<ModulesPage />);
+    await waitFor(() => expect(screen.getAllByText("Vendor_Module").length).toBeGreaterThan(0));
+    expect(screen.queryByTitle("/sites/store-a")).not.toBeInTheDocument();
   });
 
   it("shows an empty-state message", async () => {
