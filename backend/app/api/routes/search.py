@@ -1,8 +1,10 @@
+import openai
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analyzer.budget import BudgetExceededError
+from app.analyzer.provider_errors import explain_provider_error
 from app.db import get_session
 from app.search.hybrid import hybrid_search
 
@@ -30,6 +32,8 @@ async def search(
         results = await hybrid_search(session, q, limit=limit)
     except BudgetExceededError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except openai.APIError as exc:
+        raise HTTPException(status_code=503, detail=explain_provider_error(exc, "embedding")) from exc
     return [
         SearchResultResponse(
             chunk_id=r.chunk_id,

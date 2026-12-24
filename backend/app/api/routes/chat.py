@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.loop import run_agent
 from app.agent.prompt import AUDIENCE_DEV, AUDIENCE_PM
+from app.analyzer.provider_errors import explain_provider_error
 from app.api.auth import require_write_access
 from app.api.sse import format_sse
 from app.db import get_session
@@ -33,13 +34,14 @@ async def _sse_stream(
     try:
         async for event in run_agent(session, messages, audience):
             yield format_sse(event)
-    except Exception:
+    except Exception as exc:
         # Without this, an exception from run_agent (a DB hiccup, an LLM call
         # erroring deep in the tool loop) just drops the connection — the async
         # generator stops, the chat UI never sees an "error"/"done" event, and
         # the message is left looking like it's still streaming indefinitely.
         logger.exception("unexpected error during chat streaming")
-        yield format_sse({"event": "error", "detail": "chat failed unexpectedly — check server logs"})
+        detail = explain_provider_error(exc, "AI") or "chat failed unexpectedly — check server logs"
+        yield format_sse({"event": "error", "detail": detail})
 
 
 @router.post("/chat", dependencies=[Depends(require_write_access)])

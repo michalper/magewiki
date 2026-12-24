@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
+import litellm
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
@@ -68,3 +69,17 @@ async def test_search_returns_503_once_the_monthly_budget_is_exceeded(db_session
         response = await client.get("/search", params={"q": f"irrelevant {uuid.uuid4().hex[:8]}", "limit": 10})
 
     assert response.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_search_says_when_the_embedding_key_is_wrong(monkeypatch):
+    async def _rejected(q, **kwargs):
+        raise litellm.AuthenticationError("bad key", llm_provider="openai", model="m")
+
+    monkeypatch.setattr("app.search.hybrid.embed_query_text", _rejected)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/search", params={"q": "Klaviyo"})
+
+    assert response.status_code == 503
+    assert "The embedding provider rejected the API key" in response.json()["detail"]

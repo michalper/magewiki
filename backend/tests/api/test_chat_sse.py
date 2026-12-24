@@ -1,3 +1,4 @@
+import litellm
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -124,3 +125,19 @@ async def test_chat_rejects_unknown_audience_falls_back_to_dev(monkeypatch):
             pass
 
     assert seen_audience["value"] == "dev"
+
+
+@pytest.mark.asyncio
+async def test_chat_says_when_the_api_key_is_wrong(monkeypatch):
+    async def fake_run_agent(session, messages, audience):
+        raise litellm.AuthenticationError("bad key", llm_provider="openai", model="m")
+        yield
+
+    monkeypatch.setattr("app.api.routes.chat.run_agent", fake_run_agent)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+
+    [(event, data)] = _parse_sse(response.text)
+    assert event == "error"
+    assert "rejected the API key" in data
