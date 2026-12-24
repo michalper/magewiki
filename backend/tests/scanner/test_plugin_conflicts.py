@@ -306,3 +306,18 @@ def test_a_global_conflict_is_reported_once_and_only_on_the_modules_it_is_about(
 
     assert [module_id for module_id, _ in findings] == [1, 2]
     assert "(area:" not in findings[0][1].message
+
+
+def test_every_group_with_the_same_sort_order_is_reported_whatever_the_row_order():
+    plugins = [
+        _plugin(1, "Vendor_A", plugin_class="A", sort_order=10),
+        _plugin(2, "Vendor_B", plugin_class="B", sort_order=10),
+        _plugin(3, "Vendor_C", plugin_class="C", sort_order=20),
+        _plugin(4, "Vendor_D", plugin_class="D", sort_order=20),
+    ]
+    class_methods = {name: {"beforeSave"} for name in "ABCD"}
+
+    findings = detect_plugin_conflicts(plugins, class_methods)
+
+    assert [module_id for module_id, _ in findings] == [1, 2, 3, 4]
+    assert detect_plugin_conflicts(plugins[::-1], class_methods) == findings

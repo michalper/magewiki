@@ -86,7 +86,8 @@ def detect_plugin_conflicts(
     own_areas = {p.area for p in plugins if p.area != "global"}
     groups: dict[tuple[str, str, str], list[_HookEntry]] = defaultdict(list)
 
-    for p in plugins:
+    # In a fixed order, not the database's: the same code must give the same messages.
+    for p in sorted(plugins, key=lambda p: (p.module_name, p.plugin_class, p.plugin_name, p.area)):
         if p.disabled:
             continue
         if p.plugin_class in ambiguous_classes:
@@ -94,7 +95,7 @@ def detect_plugin_conflicts(
         methods = class_methods.get(p.plugin_class)
         if not methods:
             continue
-        for method_name in methods:
+        for method_name in sorted(methods):
             kind = _hook_kind(method_name)
             target = _target_method(method_name)
             if kind is None or target is None:
@@ -159,9 +160,9 @@ def detect_plugin_conflicts(
         by_sort_order: dict[int, list[_HookEntry]] = defaultdict(list)
         for e in remaining:
             by_sort_order[e.sort_order if e.sort_order is not None else 0].append(e)
-        colliding = next((group for group in by_sort_order.values() if len({g.module_id for g in group}) >= 2), None)
-        if colliding:
-            effective_sort_order = colliding[0].sort_order if colliding[0].sort_order is not None else 0
+        for sort_order, colliding in by_sort_order.items():
+            if len({e.module_id for e in colliding}) < 2:
+                continue
             who = ", ".join(
                 f"{e.plugin_class} ({e.module_name}, {e.kind})"
                 + ("" if e.sort_order is not None else ", sortOrder unset -> defaults to 0")
@@ -169,7 +170,7 @@ def detect_plugin_conflicts(
             )
             report(
                 f"Plugins from different modules hook `{intercepted_type}::{target_method}` "
-                f"with the same effective sortOrder ({effective_sort_order}): {who} — their "
+                f"with the same effective sortOrder ({sort_order}): {who} — their "
                 f"relative execution order is ambiguous.",
                 colliding,
                 scope,

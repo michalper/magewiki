@@ -20,13 +20,19 @@ ConflictA (undeclared_dependency, Phase 34).
 Acme_VendorInstalled lives in vendor/ like a Composer-installed module; its
 PHPStan/Rector findings are also only provable against the real sidecar.
 """
+import shutil
 from pathlib import Path
 
 import pytest
 from sqlalchemy import select
 
 from app.models import Module, ModuleQualityFinding
-from app.scanner.orchestrator import scan_repository_events
+from app.scanner import orchestrator
+from app.scanner.orchestrator import (
+    _CROSS_MODULE_CHECK_TYPES,
+    _persist_conflict_findings,
+    scan_repository_events,
+)
 from app.scanner.packagist_cache import set_cached
 
 FIXTURES_DIR = Path(__file__).parent.parent / "fixtures"
@@ -187,3 +193,43 @@ async def test_conflict_store_fixture_triggers_every_fleet_wide_check(db_session
         )
     ).all()
     assert [tuple(row) for row in undeclared] == [("Vendor_UndeclaredDep", "Model/SaveHandler.php")]
+
+
+@pytest.mark.asyncio
+async def test_a_scan_that_ends_early_keeps_the_conflicts(tmp_path, db_session, monkeypatch):
+    """Closing the browser tab ends the scan before the conflicts are computed again."""
+    replaced = set()
+
+    async def spy(session, root, check_type, findings):
+        replaced.add(check_type)
+        await _persist_conflict_findings(session, root, check_type, findings)
+
+    monkeypatch.setattr(orchestrator, "_persist_conflict_findings", spy)
+    store = tmp_path / "store"
+    shutil.copytree(CONFLICT_STORE_PATH, store)
+
+    async def conflicts() -> list[tuple[int, str, str]]:
+        rows = await db_session.execute(
+            select(ModuleQualityFinding.module_id, ModuleQualityFinding.check_type, ModuleQualityFinding.message)
+            .join(Module)
+            .where(Module.repo_root == str(store), ModuleQualityFinding.check_type.in_(replaced))
+        )
+        return sorted(rows.tuples().all())
+
+    async for _event in scan_repository_events(str(store), db_session):
+        pass
+    before = await conflicts()
+    assert {check_type for _, check_type, _ in before} >= _FLEET_WIDE_CHECK_TYPES
+    # A check missing from the list would lose its findings again.
+    assert replaced == set(_CROSS_MODULE_CHECK_TYPES)
+
+    # One module changed, the others not: their findings are replaced differently.
+    module_xml = store / "app/code/Vendor/ConflictA/etc/module.xml"
+    module_xml.write_text(module_xml.read_text() + "<!-- changed -->")
+    events = scan_repository_events(str(store), db_session)
+    async for event in events:
+        if event["event"] == "module" and event["index"] == event["total"]:
+            break
+    await events.aclose()
+
+    assert await conflicts() == before
