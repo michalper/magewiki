@@ -169,11 +169,11 @@ fields (LLM model / API base, embedding model / API base) as a per-
 deployment override, no restart needed. The API-base field's placeholder
 already hints at the Ollama URL.
 
-**Set `EMBEDDING_DIMENSIONS` before your first AI-analyzed scan, not
-after.** The `chunks.embedding` pgvector column's width is fixed by the
-migrations to whatever dimension was configured at the time — `bge-m3` is
-1024, OpenAI's `text-embedding-3-small` is 1536. Changing it later means a
-full re-embed of everything already analyzed, not just new scans.
+**`EMBEDDING_DIMENSIONS` must match the embedding model:** `bge-m3` is 1024,
+OpenAI's `text-embedding-3-small` is 1536. It can only be changed in `.env`, not
+in Settings. To change it later, set it together with `EMBEDDING_MODEL` and run
+`make up`: everything already analyzed is then embedded again with the new
+model, in the background. The descriptions are kept.
 
 **Path B on native Linux Docker (not Docker Desktop):**
 `host.docker.internal` doesn't resolve by default — `docker-compose.yml` has
