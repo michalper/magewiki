@@ -5280,3 +5280,10 @@ Stored as written, the name matched neither `php_classes` nor other modules, so
 removal impact, the dependency graph, cleanup candidates and conflicts missed the
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
+
+**The module description prompt has a size limit (recorded 2026-12-24):** it listed
+every class and file summary, 160,000 tokens for `Magento_Catalog`, more than common
+models accept, so the module could never get a description. Above 200,000 characters
+the longest lists are now shortened to entries spread over the whole module, and the
+prompt says how many are missing. Smaller modules get the exact same prompt, so
+`prompt_version` stays and nothing is analyzed again.

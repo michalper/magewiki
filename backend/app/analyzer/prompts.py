@@ -10,6 +10,9 @@ QUERY_REWRITE_PROMPT_VERSION = "query_rewrite_v1"
 REMEDIATION_PROMPT_VERSION = "remediation_v1"
 
 MAX_FILE_CONTENT_CHARS = 50_000
+# 40,000-60,000 tokens: fits the 128,000-token window of common models with room to
+# spare. Magento_Catalog alone has over a million characters of facts.
+MAX_SYNTHESIS_FACTS_CHARS = 200_000
 # Reranking sees many candidates at once (vs. one file per analyze_file call) --
 # capped much shorter per candidate to keep the prompt (and its cost) bounded.
 # Relevance can usually be judged from the opening of a chunk; the full text is
@@ -113,6 +116,37 @@ def build_file_summary_prompt(relative_path: str, content: str) -> str:
         "notable_behavior — otherwise leave notable_behavior null. Do not restate structural facts "
         "(class name, namespace) that are obvious from the file itself; focus on what it actually does."
     )
+
+
+def _fit_facts(lines: list[str], limit: int) -> list[str]:
+    """`lines` unchanged when they fit. Otherwise the longest sections get the same
+    share each and keep entries spread over their whole length: the lists are
+    sorted by path, so the first ones alone would describe one folder."""
+    sections: list[list[str]] = []
+    for line in lines:
+        if line.startswith("\n") or not sections:
+            sections.append([])
+        sections[-1].append(line)
+    sizes = [sum(len(line) + 1 for line in section) for section in sections]
+    if sum(sizes) <= limit:
+        return lines
+
+    share, left = 0, limit
+    for rank, size in enumerate(sorted(sizes)):
+        share = left // (len(sizes) - rank)
+        if size > share:
+            break
+        left -= size
+
+    fitted: list[str] = []
+    for section, size in zip(sections, sizes, strict=True):
+        if size > share:
+            header, *entries = section
+            kept = len(entries) * share // size
+            entries_shown = [entries[i * len(entries) // kept] for i in range(kept)]
+            section = [header, *entries_shown, f"[... {len(entries) - kept} more not shown ...]"]
+        fitted.extend(section)
+    return fitted
 
 
 def build_module_synthesis_prompt(facts: ModuleFacts) -> str:
@@ -252,10 +286,10 @@ def build_module_synthesis_prompt(facts: ModuleFacts) -> str:
     if facts.file_analyses:
         lines.append("\nPer-file summaries already generated for this module:")
         for fa in facts.file_analyses:
-            lines.append(f"- {fa.relative_path}: {fa.file_summary}")
-            if fa.notable_behavior:
-                lines.append(f"  notable: {fa.notable_behavior}")
+            notable = f"\n  notable: {fa.notable_behavior}" if fa.notable_behavior else ""
+            lines.append(f"- {fa.relative_path}: {fa.file_summary}{notable}")
 
+    lines = _fit_facts(lines, MAX_SYNTHESIS_FACTS_CHARS)
     lines.append(
         "\nUsing ONLY the facts above (never invent events, plugins, dependencies, GraphQL fields, ACL resources, "
         "indexers, mviews, routes, widgets, menu items, cache types, email templates, or classes not listed), "
