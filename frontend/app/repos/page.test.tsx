@@ -323,12 +323,14 @@ describe("ReposPage", () => {
   it("removes a store after a confirmation and an access token", async () => {
     const stores = [repo(), repo({ repo_root: "/sites/old", folder_missing: true, module_count: 1 })];
     let removals = 0;
+    let finishRemoval = () => {};
     fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
       if (init?.method === "DELETE") {
         expect(path).toBe("/repos?repo_root=%2Fsites%2Fold");
         removals += 1;
         if (removals === 1) throw new Error("a scan of /sites/old is already in progress");
         if (removals === 2) throw new AccessTokenRequiredError();
+        await new Promise<void>((resolve) => (finishRemoval = resolve));
         stores.pop();
         return { modules_removed: 1 };
       }
@@ -355,6 +357,8 @@ describe("ReposPage", () => {
     await user.type(await screen.findByLabelText("Access token"), "secret");
     await user.click(screen.getByRole("button", { name: "Unlock" }));
 
+    expect(await screen.findByRole("button", { name: "Removing..." })).toBeDisabled();
+    finishRemoval();
     await waitFor(() => expect(screen.queryByText("/sites/old")).not.toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("/sites/store-a")).toBeInTheDocument();

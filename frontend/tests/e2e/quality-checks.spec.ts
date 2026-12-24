@@ -92,7 +92,7 @@ test("Vendor_PhpunitSample shows a real failing PHPUnit test", async ({ page }) 
   await expect(table.getByText("1 test-failure", { exact: true })).toBeVisible();
 });
 
-test("a module page says which PHP checks gave no result", async ({ page }) => {
+test("a module page says which PHP checks are waiting", async ({ page }) => {
   // The PHP analyzer is up in this run, so its outage is put into the API's
   // real answer instead.
   await page.route(/\/modules\/\d+$/, async (route) => {
@@ -108,6 +108,6 @@ test("a module page says which PHP checks gave no result", async ({ page }) => {
   await page.getByLabel("Search modules").fill("Vendor_Module");
   await page.getByRole("link", { name: "Vendor_Module", exact: true }).first().click();
 
-  await page.getByText("PHP checks incomplete").hover();
-  await expect(page.getByText(/No result from: phpstan, rector/).first()).toBeVisible();
+  await page.getByText("PHP checks waiting").hover();
+  await expect(page.getByText(/Waiting for the next scan: phpstan, rector/).first()).toBeVisible();
 });

@@ -226,7 +226,7 @@ def test_read_module_source_files_skips_a_file_that_vanishes_before_it_can_be_re
     good.write_text("<?php\nclass Good {}\n")
     vanished = tmp_path / "Vanished.php"
 
-    monkeypatch.setattr("app.scanner.discovery.walk_module_source_files", lambda root: [good, vanished])
+    monkeypatch.setattr("app.scanner.discovery.walk_module_source_files", lambda root, unreadable: [good, vanished])
 
     sources = read_module_source_files(tmp_path)
 

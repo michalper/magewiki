@@ -142,13 +142,13 @@ describe("ModuleDetailClient", () => {
     await waitFor(() => expect(screen.getByText("2/10 tests failed · 60% coverage")).toBeInTheDocument());
   });
 
-  it("says which PHP checks gave no result instead of looking clean", async () => {
+  it("says which PHP checks are waiting instead of looking clean", async () => {
     mockApis({ module: moduleDetail({ php_checks_not_run: ["phpstan", "rector"] }) });
     const user = userEvent.setup();
     renderWithQueryClient(<ModuleDetailClient id="1" />);
 
-    await user.hover(await screen.findByText("PHP checks incomplete"));
-    expect((await screen.findAllByText(/No result from: phpstan, rector/)).length).toBeGreaterThan(0);
+    await user.hover(await screen.findByText("PHP checks waiting"));
+    expect((await screen.findAllByText(/Waiting for the next scan: phpstan, rector/)).length).toBeGreaterThan(0);
   });
 
   it("omits the PHPUnit badge entirely when it was never executed", async () => {

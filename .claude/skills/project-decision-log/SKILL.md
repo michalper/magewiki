@@ -5438,6 +5438,11 @@ search index. A module whose indexed method files differ from its hook classes n
 index rebuilt, which embeds only new texts. Its description isn't written again: that
 would be a paid LLM call for an unchanged module.
 
+**A folder without read permission no longer turns off every PHP check (recorded
+2026-12-24):** PHPStan, PHPMD, phpcs, Rector and the file list for PhpMetrics each give up
+on the whole module when they meet one. The sidecar now hands them everything around such
+a folder (`analysed_paths()`), and the scan names the folder in a warning.
+
 **A removed module stays in the past of the fleet trend (recorded 2026-12-24):** its
 history was deleted with it, so the chart lowered every past point instead of showing a
 drop on the day of the removal. The removal row now keeps the history

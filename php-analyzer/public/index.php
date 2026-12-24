@@ -81,6 +81,35 @@ function require_report(mixed $data, string $tool): array
     return $data;
 }
 
+// What to hand to a tool: the module's directory, or, when some folder inside can't be
+// read, everything around that folder. Every tool gives up on the whole module when it
+// meets one. With nothing readable the tool gets the directory and reports the failure.
+function analysed_paths(string $modulePath): array
+{
+    return readable_paths($modulePath) ?: [$modulePath];
+}
+
+function readable_paths(string $dir): array
+{
+    $entries = is_executable($dir) ? @scandir($dir) : false;
+    if ($entries === false) {
+        return [];
+    }
+    $paths = [];
+    $complete = true;
+    foreach (array_diff($entries, ['.', '..']) as $entry) {
+        $path = $dir . '/' . $entry;
+        if (is_dir($path) && !is_link($path)) {
+            $below = readable_paths($path);
+            $complete = $complete && $below === [$path];
+            array_push($paths, ...$below);
+        } elseif (str_ends_with($entry, '.php')) {
+            $paths[] = $path;
+        }
+    }
+    return $complete ? [$dir] : $paths;
+}
+
 // The module's own PHP files, without its nested vendor/ and Test/.
 function php_files(string $modulePath): array
 {
@@ -90,7 +119,9 @@ function php_files(string $modulePath): array
         fn (SplFileInfo $file): bool => !in_array($file->getPathname(), $skipped, true)
     );
     $files = [];
-    foreach (new RecursiveIteratorIterator($tree) as $file) {
+    // An unreadable folder is left out, see readable_paths().
+    $allFiles = new RecursiveIteratorIterator($tree, flags: RecursiveIteratorIterator::CATCH_GET_CHILD);
+    foreach ($allFiles as $file) {
         if ($file->isFile() && $file->getExtension() === 'php') {
             $files[] = $file->getPathname();
         }
@@ -169,7 +200,7 @@ function _run_phpstan_with_bootstrap(
     try {
         $result = run_command([
             ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpstan'),
-            'analyse', '--error-format=json', '--no-progress', '--configuration=' . $overlayPath, $modulePath,
+            'analyse', '--error-format=json', '--no-progress', '--configuration=' . $overlayPath, ...analysed_paths($modulePath),
         ]);
     } finally {
         unlink($overlayPath);
@@ -258,9 +289,13 @@ function run_phpmd(string $root, string $modulePath, string $phpBinary): array
     // own, and escaping it here too made it match nothing for any path with a
     // "-" or "." in it. phpcs below doesn't escape, so there it is needed.
     // PHPMD splits both arguments at every comma and has no way to escape one,
-    // so it gets "." for the module, and "*" for a comma in the pattern.
+    // so it gets paths relative to the module, and "*" for a comma in the pattern.
+    $paths = implode(',', array_map(
+        fn (string $path): string => '.' . substr($path, strlen($modulePath)),
+        analysed_paths($modulePath)
+    ));
     $result = run_command([
-        ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), '.', 'json', 'codesize,unusedcode,design',
+        ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), $paths, 'json', 'codesize,unusedcode,design',
         '--exclude', str_replace(',', '*', $modulePath) . '/vendor/*',
     ], $modulePath);
     $data = require_report(json_decode($result['stdout'], true), 'phpmd');
@@ -339,7 +374,7 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
         run_command([
             ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpcs'), '--standard=' . ($ownRuleset ?? 'Magento2'),
             '--report=json', '--report-file=' . $reportFile, '--extensions=php',
-            '--ignore=' . $quotedModulePath . '/vendor/*,' . $quotedModulePath . '/Test/*', $modulePath,
+            '--ignore=' . $quotedModulePath . '/vendor/*,' . $quotedModulePath . '/Test/*', ...analysed_paths($modulePath),
         ]);
         $data = require_report(json_decode((string) file_get_contents($reportFile), true), 'phpcs');
     } finally {
@@ -363,7 +398,7 @@ function run_rector(string $root, string $modulePath, string $phpBinary): array
     // Read by rector.php, which has no other way to learn the module path.
     putenv('ANALYZED_MODULE_PATH=' . $modulePath);
     $result = run_command([
-        ...with_memory_limit($phpBinary, $root . '/vendor/bin/rector'), 'process', $modulePath, '--dry-run',
+        ...with_memory_limit($phpBinary, $root . '/vendor/bin/rector'), 'process', ...analysed_paths($modulePath), '--dry-run',
         '--output-format=json', '--config=' . $root . '/rector.php', '--no-progress-bar',
     ]);
     $data = require_report(json_decode($result['stdout'], true), 'rector');
