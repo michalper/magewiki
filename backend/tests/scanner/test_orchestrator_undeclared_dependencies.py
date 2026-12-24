@@ -4,7 +4,8 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Module, ModuleQualityFinding, PhpClass
-from app.scanner.orchestrator import scan_repository_events
+from app.scanner.orchestrator import scan_repository, scan_repository_events
+from app.search.code_dependencies import find_direct_code_dependents
 
 
 def _write_module(repo_root: Path, short: str, php: str, sequence: str = "", composer: str | None = None) -> Path:
@@ -100,3 +101,40 @@ async def test_a_module_without_composer_json_declares_through_module_xml(tmp_pa
     )
     assert consumer.composer_declared_packages is None
     assert await _findings(db_session, repo_root) == []
+
+
+@pytest.mark.asyncio
+async def test_stand_ins_in_a_modules_tests_dont_make_it_the_owner_of_a_class(tmp_path, db_session):
+    def write(module: str, path: str, php: str) -> None:
+        file = tmp_path / "app" / "code" / "Vendor" / module / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(f"<?php\n{php}")
+
+    for name in ("Owner", "User", "Marketing"):
+        write(name, "registration.php", "")
+        (tmp_path / "app" / "code" / "Vendor" / name / "etc").mkdir()
+        (tmp_path / "app" / "code" / "Vendor" / name / "etc" / "module.xml").write_text(
+            f'<config><module name="Vendor_{name}"/></config>'
+        )
+    thing = "namespace Vendor\\Owner; class Thing {}"
+    write("Owner", "Thing.php", thing)
+    write("User", "Model/Uses.php", "namespace Vendor\\User; class Uses { function __construct(\\Vendor\\Owner\\Thing $t) {} }")
+    write("Marketing", "Test/Unit/_stubs/Thing.php", thing)
+    write("Marketing", "Test/Unit/Fake.php", "namespace Vendor\\Marketing; class Fake { function __construct(\\Vendor\\User\\Uses $u) {} }")
+    await scan_repository(str(tmp_path), db_session)
+
+    modules = {m.name: m for m in await db_session.scalars(select(Module).where(Module.repo_root == str(tmp_path)))}
+    findings = await db_session.execute(
+        select(ModuleQualityFinding.module_id, ModuleQualityFinding.message).where(
+            ModuleQualityFinding.module_id.in_([m.id for m in modules.values()]),
+            ModuleQualityFinding.check_type == "undeclared_dependency",
+        )
+    )
+    found = [(module_id, "Vendor_Owner" in message) for module_id, message in findings]
+    assert found == [(modules["Vendor_User"].id, True)]
+    dependents = {name: await find_direct_code_dependents(db_session, m) for name, m in modules.items()}
+    assert {name: [d.module_name for d in found] for name, found in dependents.items()} == {
+        "Vendor_Owner": ["Vendor_User"],
+        "Vendor_User": [],
+        "Vendor_Marketing": [],
+    }

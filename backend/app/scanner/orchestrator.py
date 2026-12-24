@@ -161,6 +161,7 @@ from app.scanner.webapi_conflicts import WebapiRouteRow, detect_webapi_route_con
 from app.scanner.webapi_xml import parse_webapi_xml
 from app.scanner.widget_conflicts import WidgetRow, detect_widget_id_conflicts
 from app.scanner.widget_xml import parse_widget_xml
+from app.search.code_dependencies import NOT_TEST_CODE
 from app.tasks.queue import analyze_job_id, get_arq_pool
 
 logger = logging.getLogger(__name__)
@@ -1256,7 +1257,7 @@ async def _detect_and_persist_undeclared_dependencies(session: AsyncSession, roo
                 PhpClass.constructor_dependencies,
             )
             .join(Module, Module.id == PhpClass.module_id)
-            .where(Module.repo_root == str(root))
+            .where(Module.repo_root == str(root), NOT_TEST_CODE)
         )
     ).all()
     module_rows = (
