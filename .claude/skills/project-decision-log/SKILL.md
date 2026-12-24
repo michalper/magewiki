@@ -5286,6 +5286,18 @@ removal impact, the dependency graph, cleanup candidates and conflicts missed th
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
 
+**Kubernetes: a second `kubectl apply` works (recorded 2026-12-24):**
+
+- **The api pod migrates in an init container**, the worker waits for it. The
+  former `migrate` Job couldn't be changed by a second apply, and as a completed
+  Job it didn't run again on an upgrade.
+- **Postgres uses `strategy: Recreate`.** A changed secret restarts it, and the
+  default starts the new pod next to the old one: two servers on one volume, which
+  corrupted the database in a test.
+- **The demo scan needs `MAGEWIKI_SCAN_ROOT_1`** in the ConfigMap, because scanning
+  outside the configured folders is refused, and it sends `WRITE_ACCESS_TOKEN`.
+  The `k8s-smoke` CI job runs it, with and without a token.
+
 **Modules don't wait forever for a lost job (recorded 2026-12-24):**
 
 - **`resume_stranded_modules` runs at worker start and every 10 minutes.** A module
