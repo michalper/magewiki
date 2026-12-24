@@ -5407,3 +5407,9 @@ an address set in Settings carries the key stored in Settings, or a stand-in, ne
 none: without a key LiteLLM uses the environment's one. The older check on
 `PATCH /settings/llm` only protected keys stored there. A proxy set in Settings
 therefore needs its key entered there too.
+
+**The list of possible duplicates is kept in memory (recorded 2026-12-24):** every module
+description is compared with every other one, which took 9-11 seconds at 1,500 modules on
+each opening of the Repos page. The query now takes about half the time, and its answer is
+reused until a description, name or store changes. The vector index can't help: it gives
+approximate neighbours, and the list must not miss a pair.
