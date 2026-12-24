@@ -7,6 +7,7 @@ from alembic import context
 from app import models  # noqa: F401
 from app.config import settings
 from app.db import Base
+from app.embedding_column import match_embedding_column
 
 config = context.config
 
@@ -31,6 +32,9 @@ def do_run_migrations(connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
     with context.begin_transaction():
         context.run_migrations()
+        command = getattr(config.cmd_opts, "cmd", (None,))[0]
+        if getattr(command, "__name__", "") == "upgrade" and config.cmd_opts.revision in ("head", "heads"):
+            match_embedding_column(connection, settings.embedding_dimensions)
 
 
 async def run_migrations_online() -> None:
