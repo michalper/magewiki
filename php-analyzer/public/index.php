@@ -56,12 +56,12 @@ $magentoRoot = is_string($magentoRootRaw) && $magentoRootRaw !== '' && is_dir($m
 $phpBinaryRaw = is_array($body) ? ($body['php_binary'] ?? null) : null;
 $phpBinary = in_array($phpBinaryRaw, ['php83', 'php84', 'php85'], true) ? $phpBinaryRaw : 'php84';
 
-function run_command(array $command): array
+function run_command(array $command, ?string $cwd = null): array
 {
     // stderr is dropped, not piped: nobody reads it, and a tool that fills the
     // pipe's 64 KB buffer waits forever.
     $descriptors = [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']];
-    $process = proc_open($command, $descriptors, $pipes);
+    $process = proc_open($command, $descriptors, $pipes, $cwd);
     if (!is_resource($process)) {
         return ['stdout' => '', 'exit_code' => -1];
     }
@@ -81,21 +81,21 @@ function require_report(mixed $data, string $tool): array
     return $data;
 }
 
-// Whether the module has any PHP of its own to analyse (not under its nested
-// vendor/ or Test/). PHPStan treats "no files" as an error like any other.
-function has_php_files(string $modulePath): bool
+// The module's own PHP files, without its nested vendor/ and Test/.
+function php_files(string $modulePath): array
 {
     $skipped = [$modulePath . '/vendor', $modulePath . '/Test'];
     $tree = new RecursiveCallbackFilterIterator(
         new RecursiveDirectoryIterator($modulePath, FilesystemIterator::SKIP_DOTS),
         fn (SplFileInfo $file): bool => !in_array($file->getPathname(), $skipped, true)
     );
+    $files = [];
     foreach (new RecursiveIteratorIterator($tree) as $file) {
         if ($file->isFile() && $file->getExtension() === 'php') {
-            return true;
+            $files[] = $file->getPathname();
         }
     }
-    return false;
+    return $files;
 }
 
 // PHP's default 128M memory_limit is nowhere near enough for a real module
@@ -257,10 +257,12 @@ function run_phpmd(string $root, string $modulePath, string $phpBinary): array
     // path goes in as is: PHPMD (PDepend's ExcludePathFilter) escapes it on its
     // own, and escaping it here too made it match nothing for any path with a
     // "-" or "." in it. phpcs below doesn't escape, so there it is needed.
+    // PHPMD splits both arguments at every comma and has no way to escape one,
+    // so it gets "." for the module, and "*" for a comma in the pattern.
     $result = run_command([
-        ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), $modulePath, 'json', 'codesize,unusedcode,design',
-        '--exclude', $modulePath . '/vendor/*',
-    ]);
+        ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmd'), '.', 'json', 'codesize,unusedcode,design',
+        '--exclude', str_replace(',', '*', $modulePath) . '/vendor/*',
+    ], $modulePath);
     $data = require_report(json_decode($result['stdout'], true), 'phpmd');
     $findings = [];
     foreach (($data['files'] ?? []) as $fileEntry) {
@@ -331,8 +333,9 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
         // intentional wildcards while stopping any regex metacharacter that
         // happens to appear in the real path (e.g. a parenthesis in a
         // directory name) from being interpreted as part of the pattern
-        // instead of matched literally.
-        $quotedModulePath = preg_quote($modulePath, '`');
+        // instead of matched literally. A comma is escaped for phpcs, which
+        // otherwise splits the pattern there and then skips every file.
+        $quotedModulePath = str_replace(',', '\\,', preg_quote($modulePath, '`'));
         run_command([
             ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpcs'), '--standard=' . ($ownRuleset ?? 'Magento2'),
             '--report=json', '--report-file=' . $reportFile, '--extensions=php',
@@ -395,21 +398,27 @@ function run_phpmetrics(string $root, string $modulePath, string $phpBinary): ar
     // thresholds (complexity, cohesion, Halstead bug prediction, package
     // coupling) directly — confirmed empirically against a real 1514-class
     // module rather than inventing thresholds from the raw --report-json
-    // metrics ourselves. No --exclude passed: its own default
-    // (vendor,test,Test,tests,Tests,testing,Testing,...) already covers test
-    // directories, same policy every other tool here applies explicitly.
+    // metrics ourselves.
+    //
+    // It gets a list of files, not the module's directory: in a directory it
+    // skips every path that merely contains "test", "cache" or "spec", such as
+    // LatestProducts.php. The list goes in a config file because a path given as
+    // an argument is split at every comma.
     $reportFile = tempnam(sys_get_temp_dir(), 'phpmetrics_');
     if ($reportFile === false) {
         throw new RuntimeException('phpmetrics: could not create a report file');
     }
+    $configFile = $reportFile . '.json';
     try {
+        file_put_contents($configFile, json_encode(['includes' => php_files($modulePath)]));
         run_command([
             ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpmetrics'),
-            '--report-violations=' . $reportFile, '--quiet', $modulePath,
+            '--config=' . $configFile, '--report-violations=' . $reportFile, '--quiet',
         ]);
         $xml = @simplexml_load_file($reportFile);
     } finally {
         unlink($reportFile);
+        unlink($configFile);
     }
     if ($xml === false) {
         throw new RuntimeException('phpmetrics produced no readable report');
@@ -621,7 +630,8 @@ try {
         echo json_encode(run_phpunit($realModulePath, $phpBinary));
         exit;
     }
-    if (!has_php_files($realModulePath)) {
+    // PHPStan treats "no files" as an error like any other.
+    if (php_files($realModulePath) === []) {
         echo json_encode(['findings' => []]);
         exit;
     }

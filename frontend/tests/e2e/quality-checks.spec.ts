@@ -75,6 +75,8 @@ test("a module in the store's vendor/ gets the same PHP checks as one in app/cod
   const table = page.locator("table");
   await expect(table.getByText("1 phpstan", { exact: true })).toBeVisible();
   await expect(table.getByText("1 php-compat", { exact: true })).toBeVisible();
+  // The module's folder has a comma in its name, which made phpcs skip every file.
+  await expect(table.getByText("2 phpcs", { exact: true })).toBeVisible();
   // The library in the module's own vendor/ is not the module's code.
   await expect(table.getByText(/\d+ phpmd/)).toHaveCount(0);
 });

@@ -5340,3 +5340,14 @@ the same text of the same module is returned once by `hybrid_search`, with the o
 stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
 modules and duplicate pairs count a module once, and prefer the copy from the same
 store. Before, three stores left a third of the results for different content.
+
+**The PHP tools check files whatever their name (recorded 2026-12-24):**
+
+- **PhpMetrics gets a list of files, not a directory.** In a directory it skips every
+  path that merely contains "test", "cache" or "spec", e.g. `LatestProducts.php`. The
+  list goes in a config file, because it splits a path argument at every comma.
+- **A comma in a module's path is handled per tool.** phpcs got a broken exclude
+  pattern and reported nothing, which looked like clean code; PHPMD and PhpMetrics
+  failed. PHPMD can't escape a comma, so it runs inside the module and gets ".".
+- Migration `0062` marks both as due again. The `conflict-store` fixture has a class
+  with "test" in its name and a folder with a comma.
