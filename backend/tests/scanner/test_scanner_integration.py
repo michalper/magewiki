@@ -1163,3 +1163,22 @@ async def test_a_scan_says_when_github_gave_no_answer(demo_store_path: Path, db_
     result = await scan_repository(str(demo_store_path.resolve()), db_session)
 
     assert any(w.startswith("GitHub gave no answer about the latest Magento release") for w in result.warnings)
+
+
+@pytest.mark.asyncio
+async def test_a_folder_without_read_permission_is_reported_and_the_rest_scanned(tmp_path, db_session):
+    module_dir = tmp_path / "app" / "code" / "Vendor" / "A"
+    for folder in ("etc", "Model", "Secret"):
+        (module_dir / folder).mkdir(parents=True)
+        (module_dir / folder / "Thing.php").write_text(f"<?php namespace Vendor\\A\\{folder}; class Thing {{}}")
+    (module_dir / "etc" / "module.xml").write_text('<config><module name="Vendor_A"/></config>')
+    (module_dir / "registration.php").write_text("<?php")
+    (module_dir / "Secret").chmod(0)
+    try:
+        # A second scan of the unchanged module says it again.
+        for _ in range(2):
+            result = await scan_repository(str(tmp_path), db_session)
+            assert "Vendor_A: no permission to read Secret. The files there are left out." in result.warnings
+    finally:
+        (module_dir / "Secret").chmod(0o700)
+    assert result.modules[0].classes == 2

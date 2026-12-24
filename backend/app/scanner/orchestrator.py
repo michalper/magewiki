@@ -239,6 +239,7 @@ class ModuleScanOutcome:
     module_current_hash: str | None = None
     pending_file_count: int = 0
     php_checks_not_run: list[str] = field(default_factory=list)
+    unreadable_folders: list[str] = field(default_factory=list)
     packages_not_checked: set[str] = field(default_factory=set)
     magento_release_not_checked: bool = False
 
@@ -821,6 +822,12 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
             f"PHP checks ({', '.join(tools)}) gave no result for {len(module_names)} module(s): {names}. "
             "Their findings are incomplete; the next scan tries again."
         )
+
+    result.warnings.extend(
+        f"{m.name}: no permission to read {', '.join(m.unreadable_folders)}. The files there are left out."
+        for m in result.modules
+        if m.unreadable_folders
+    )
 
     if any(m.magento_release_not_checked for m in result.modules):
         result.warnings.append(
@@ -1423,7 +1430,7 @@ async def _persist_module(
     # concurrent coroutine (other modules' DB work, SSE progress streaming)
     # for as long as this one module's files take to read and hash, defeating
     # the per-module-commit live-progress design.
-    php_sources = await asyncio.to_thread(read_module_source_files, pm.discovered.root)
+    php_sources = await asyncio.to_thread(read_module_source_files, pm.discovered.root, outcome.unreadable_folders)
     new_hashes = await asyncio.to_thread(compute_module_file_hashes, pm.discovered.root, php_sources)
     diff = diff_file_hashes(old_hashes, new_hashes)
     new_current_hash = aggregate_hash(new_hashes)

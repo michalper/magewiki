@@ -5431,6 +5431,11 @@ last module. Closing the tab in between left a 760-module store with 70 of 1686 
 next complete scan. Now each check replaces its own findings at the end
 (`_CROSS_MODULE_CHECK_TYPES`). The scan itself still ends with the tab.
 
+**A folder without read permission no longer turns off every PHP check (recorded
+2026-12-24):** PHPStan, PHPMD, phpcs, Rector and the file list for PhpMetrics each give up
+on the whole module when they meet one. The sidecar now hands them everything around such
+a folder (`analysed_paths()`), and the scan names the folder in a warning.
+
 **A removed module stays in the past of the fleet trend (recorded 2026-12-24):** its
 history was deleted with it, so the chart lowered every past point instead of showing a
 drop on the day of the removal. The removal row now keeps the history
