@@ -95,8 +95,10 @@ whose files actually changed, so ongoing cost is far lower than a backfill).
 `LLM_MONTHLY_BUDGET_USD` is a hard safety cap, not just an estimate: every AI
 call checks spend-so-far first, and once the cap is hit, affected modules move
 to a `paused_budget` state (visible on the Modules page) instead of silently
-continuing to spend — see `CLAUDE.md`'s "Scan, cron, and cost control" for how
-it's enforced and how to resume paused modules once you raise it.
+continuing to spend. They continue by themselves within 10 minutes once there is
+budget again: at the start of the next month, or after you raise the limit in
+`.env` and run `make up`. See `CLAUDE.md`'s "Scan, cron, and cost control" for
+how the cap is enforced.
 
 ## Running fully local — $0, no subscription, no Claude
 
