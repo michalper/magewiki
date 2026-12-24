@@ -1,8 +1,9 @@
 <?php
 namespace Vendor\QualityChecks\Helper;
 
-class Complex
+class LatestPrice
 {
+    // The "test" in the class name matters: PhpMetrics used to skip such files.
     // Deliberately high cyclomatic complexity -- a candidate trigger for
     // phpmetrics_issue (PhpMetrics' own built-in complexity/"probably
     // bugged" violation threshold), to be verified against the real
