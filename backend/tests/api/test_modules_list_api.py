@@ -8,7 +8,15 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, update
 
 from app.main import app
-from app.models import AnalysisCache, Module, ModuleDocument, ModuleQualityFinding, PhpClass
+from app.models import (
+    AnalysisCache,
+    DiPlugin,
+    EventObserver,
+    Module,
+    ModuleDocument,
+    ModuleQualityFinding,
+    PhpClass,
+)
 
 
 async def _make_module(
@@ -387,3 +395,29 @@ async def test_list_modules_rejects_an_invalid_sort_by_or_enabled_value():
 
     assert bad_sort.status_code == 422
     assert bad_enabled.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_plugins_and_observers_are_counted_the_way_the_module_page_lists_them(db_session):
+    """One class can be registered several times, and a class in Plugin/ not at all."""
+    suffix = uuid.uuid4().hex[:8]
+    module = await _make_module(db_session, suffix)
+    db_session.add_all(
+        [
+            PhpClass(module_id=module.id, fqcn=f"V\\{suffix}\\Plugin\\Helper", namespace="V", class_name="Helper",
+                     file_path="Plugin/Helper.php", kind="class", is_plugin=True, is_observer=False),
+            *(DiPlugin(module_id=module.id, intercepted_type=t, plugin_name=t, plugin_class="V\\P") for t in "ab"),
+            *(EventObserver(module_id=module.id, event_name=e, observer_name=e, observer_class="V\\O") for e in "abc"),
+        ]
+    )
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        listed = (await client.get("/modules", params={"search": module.name})).json()["modules"][0]
+        page = (await client.get(f"/modules/{module.id}")).json()
+
+    for counts in (listed, page):
+        assert (counts["plugin_count"], counts["observer_count"]) == (2, 3)
+    assert (len(page["plugins"]), len(page["observers"])) == (2, 3)
+
+    await _cleanup(db_session, module)

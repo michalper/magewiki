@@ -25,6 +25,7 @@ from app.models import (
     ComposerPackageRequirement,
     DiPlugin,
     DiPreference,
+    EventObserver,
     Module,
     ModuleDependency,
     ModuleDocument,
@@ -536,15 +537,16 @@ async def list_modules(
         .correlate(Module)
         .scalar_subquery()
     )
+    # What the module page lists: declarations in di.xml and events.xml, not classes.
     plugin_count = (
-        select(func.count(PhpClass.id))
-        .where(PhpClass.module_id == Module.id, PhpClass.is_plugin.is_(True))
+        select(func.count(DiPlugin.id))
+        .where(DiPlugin.module_id == Module.id)
         .correlate(Module)
         .scalar_subquery()
     )
     observer_count = (
-        select(func.count(PhpClass.id))
-        .where(PhpClass.module_id == Module.id, PhpClass.is_observer.is_(True))
+        select(func.count(EventObserver.id))
+        .where(EventObserver.module_id == Module.id)
         .correlate(Module)
         .scalar_subquery()
     )
@@ -1202,8 +1204,8 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         composer_autoload_psr4=module.composer_autoload_psr4 or {},
         composer_allow_plugins=module.composer_allow_plugins or {},
         class_count=len(classes),
-        plugin_count=sum(1 for c in classes if c.is_plugin),
-        observer_count=sum(1 for c in classes if c.is_observer),
+        plugin_count=len(plugins),
+        observer_count=len(observers),
         last_scanned_at=module.last_scanned_at,
         tags=_extract_tags(doc_row),
         has_readme=module.has_readme,
