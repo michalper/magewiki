@@ -5340,6 +5340,12 @@ deletes its history too, so the scan leaves a row in `module_removals` (name, st
 last number of findings), pruned after a year like the history. A module that came and
 went within the week isn't listed. Its findings are subtracted from the weekly total.
 
+**A GitHub outage keeps the upgrade findings (recorded 2026-12-24):** `magento_github.py`
+turned every error into "no release", so a scan during an outage deleted all blocking
+upgrade findings and the PR gate passed. It now uses the expired cached answer, like the
+Packagist checks; without one the scan warns, and the upgrade impact page says that
+GitHub didn't answer instead of "not found". It also keeps what it fetched.
+
 **`EMBEDDING_DIMENSIONS` can be changed later (recorded 2026-12-24):** the column was
 only resized by migration `0013`, which has already run by then, so the documented
 switch to a local model left every module failing. `alembic upgrade head` now ends with

@@ -57,6 +57,7 @@ from app.runtime_config import (
 from app.scanner.digest import send_fleet_digest
 from app.scanner.discovery import is_safe_to_read
 from app.scanner.magento_github import (
+    GitHubUnavailableError,
     fetch_release_component_versions,
     fetch_release_php_constraint,
     resolve_latest_release,
@@ -570,12 +571,16 @@ async def refresh_magento_release_cache(ctx: dict[str, Any]) -> None:
     separate recompute path needed here).
     """
     async with async_session_factory() as session:
-        tag = await resolve_latest_release(session)
+        try:
+            tag = await resolve_latest_release(session)
+            if tag is not None:
+                await fetch_release_php_constraint(session, tag)
+                await fetch_release_component_versions(session, tag)
+        except GitHubUnavailableError:
+            tag = None
         if tag is None:
             logger.warning("refresh_magento_release_cache: could not resolve the latest Magento release")
             return
-        await fetch_release_php_constraint(session, tag)
-        await fetch_release_component_versions(session, tag)
         await session.commit()
 
 

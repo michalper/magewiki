@@ -39,7 +39,7 @@ async def _fetch_from_packagist(package_name: str) -> dict[str, Any] | None:
             response.raise_for_status()
             data: dict[str, Any] = response.json()
             return data
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):  # ValueError: not JSON, e.g. a proxy's error page
         return None
 
 
