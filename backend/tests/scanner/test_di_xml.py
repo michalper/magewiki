@@ -53,3 +53,20 @@ def test_parse_di_xml_skips_a_type_without_a_name_and_a_plugin_missing_attribute
     )
     result = parse_di_xml(path)
     assert result.plugins == []
+
+
+def test_parse_di_xml_collects_plugins_switched_off_with_and_without_a_class(tmp_path: Path):
+    di_xml = tmp_path / "di.xml"
+    di_xml.write_text(
+        """<config><type name="Magento\\Checkout\\Block\\LayoutProcessor">
+            <plugin name="ProcessPaymentConfiguration" disabled="true"/>
+            <plugin name="own" type="Vendor\\Own" disabled="true"/>
+            <plugin name="active" type="Vendor\\Active"/>
+            <plugin name="incomplete"/>
+        </type></config>""".replace("\\\\", "\\")
+    )
+    result = parse_di_xml(di_xml, area="frontend")
+
+    target = "Magento\\Checkout\\Block\\LayoutProcessor"
+    assert result.disabled_plugins == [(target, "ProcessPaymentConfiguration", "frontend"), (target, "own", "frontend")]
+    assert [(p.plugin_name, p.disabled) for p in result.plugins] == [("own", True), ("active", False)]

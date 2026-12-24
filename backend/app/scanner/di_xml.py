@@ -42,6 +42,7 @@ def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
     ]
 
     plugins: list[DiPluginEntry] = []
+    disabled_plugins: list[tuple[str, str, str]] = []
     for type_el in root.findall(".//type"):
         intercepted_type = class_attribute(type_el, "name")
         if not intercepted_type:
@@ -49,6 +50,9 @@ def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
         for plugin_el in type_el.findall("plugin"):
             plugin_name = plugin_el.get("name")
             plugin_class = class_attribute(plugin_el, "type")
+            disabled = plugin_el.get("disabled") == "true"
+            if plugin_name and disabled:
+                disabled_plugins.append((intercepted_type, plugin_name, area))
             if not plugin_name or not plugin_class:
                 continue
             sort_order_raw = plugin_el.get("sortOrder")
@@ -58,9 +62,11 @@ def parse_di_xml(path: Path, area: str = "global") -> DiXmlResult:
                     plugin_name=plugin_name,
                     plugin_class=plugin_class,
                     sort_order=int(sort_order_raw) if sort_order_raw else None,
-                    disabled=plugin_el.get("disabled") == "true",
+                    disabled=disabled,
                     area=area,
                 )
             )
 
-    return DiXmlResult(preferences=preferences, plugins=plugins, virtual_types=virtual_types)
+    return DiXmlResult(
+        preferences=preferences, plugins=plugins, disabled_plugins=disabled_plugins, virtual_types=virtual_types
+    )

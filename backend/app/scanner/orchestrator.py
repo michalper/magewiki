@@ -750,7 +750,13 @@ async def _run_scan(root: Path, session: AsyncSession) -> AsyncIterator[dict[str
     # It also recomputes across the *whole* repo_root's already-persisted
     # modules, not just the ones in this scan, so a single-module scan still
     # catches a conflict against a module scanned previously.
-    await _detect_and_persist_plugin_conflicts(session, root)
+    disabled_plugins = {
+        plugin
+        for pm in parsed
+        if (config_map or {}).get(pm.module_xml.name) is not False
+        for plugin in pm.di.disabled_plugins
+    }
+    await _detect_and_persist_plugin_conflicts(session, root, disabled_plugins)
     # Same reasoning as plugin-conflict detection above: needs every scanned
     # module's composer_package_requirements already committed, recomputes
     # across the whole repo_root's already-persisted modules.
@@ -937,7 +943,9 @@ def _loaded_by(root: Path) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     return Module.repo_root == str(root), Module.enabled.isnot(False)
 
 
-async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path) -> None:
+async def _detect_and_persist_plugin_conflicts(
+    session: AsyncSession, root: Path, disabled_plugins: set[tuple[str, str, str]]
+) -> None:
     plugin_rows = (
         await session.execute(
             select(
@@ -968,7 +976,7 @@ async def _detect_and_persist_plugin_conflicts(session: AsyncSession, root: Path
     for fqcn, method_name in method_rows:
         class_methods[fqcn].add(method_name)
 
-    findings = detect_plugin_conflicts(plugins, class_methods)
+    findings = detect_plugin_conflicts(plugins, class_methods, disabled_plugins)
     await _persist_conflict_findings(session, root, "plugin_conflict", findings)
 
 

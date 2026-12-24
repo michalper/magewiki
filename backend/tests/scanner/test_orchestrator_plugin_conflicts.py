@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Module, ModuleQualityFinding
-from app.scanner.orchestrator import scan_repository_events
+from app.scanner.orchestrator import scan_repository, scan_repository_events
 
 
 def _write_module(module_dir: Path, name: str, di_xml: str, plugin_php: str) -> None:
@@ -149,3 +149,35 @@ class SavePlugin
 async def anext_drain(gen):
     async for _ in gen:
         pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("switch_loaded", "conflicts"), [(True, 0), (False, 2)])
+async def test_scan_leaves_out_a_plugin_that_a_loaded_module_switches_off(
+    tmp_path: Path, db_session, switch_loaded: bool, conflicts: int
+):
+    def di(plugin: str) -> str:
+        return f'<config><type name="Vendor\\Shared\\Order">{plugin}</type></config>'
+
+    for name in ("A", "B"):
+        _write_module(
+            tmp_path / "app" / "code" / "Vendor" / name,
+            f"Vendor_{name}",
+            di(f'<plugin name="{name}" type="Vendor\\{name}\\Plugin\\SavePlugin"/>'),
+            f"<?php\nnamespace Vendor\\{name}\\Plugin;\nclass SavePlugin {{ function aroundSave($s, $p) {{}} }}",
+        )
+    _write_module(
+        tmp_path / "app" / "code" / "Vendor" / "Switch", "Vendor_Switch", di('<plugin name="A" disabled="true"/>'), "<?php"
+    )
+    (tmp_path / "app" / "etc").mkdir()
+    (tmp_path / "app" / "etc" / "config.php").write_text(
+        f"<?php return ['modules' => ['Vendor_A' => 1, 'Vendor_B' => 1, 'Vendor_Switch' => {int(switch_loaded)}]];"
+    )
+    await scan_repository(str(tmp_path), db_session)
+
+    findings = await db_session.scalars(
+        select(ModuleQualityFinding)
+        .join(Module, Module.id == ModuleQualityFinding.module_id)
+        .where(ModuleQualityFinding.check_type == "plugin_conflict", Module.repo_root == str(tmp_path))
+    )
+    assert len(findings.all()) == conflicts

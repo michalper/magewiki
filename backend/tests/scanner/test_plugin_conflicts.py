@@ -180,20 +180,20 @@ def test_two_arounds_from_the_same_module_are_not_reported_as_an_around_conflict
 
 def test_an_around_conflict_does_not_suppress_an_unrelated_sort_order_collision():
     # Modules A and B both hook `around` on Save (a real conflict), while
-    # modules C and D independently hook before/afterSave with a colliding
+    # modules C and D independently hook beforeSave with a colliding
     # sortOrder -- two distinct conflicts in the same group, both must be
     # reported, not merged into just the arounds message.
     plugins = [
         _plugin(1, "Vendor_A", plugin_class="Vendor\\A\\Plugin\\Around", plugin_name="a"),
         _plugin(2, "Vendor_B", plugin_class="Vendor\\B\\Plugin\\Around", plugin_name="b"),
         _plugin(3, "Vendor_C", plugin_class="Vendor\\C\\Plugin\\Before", plugin_name="c", sort_order=5),
-        _plugin(4, "Vendor_D", plugin_class="Vendor\\D\\Plugin\\After", plugin_name="d", sort_order=5),
+        _plugin(4, "Vendor_D", plugin_class="Vendor\\D\\Plugin\\Second", plugin_name="d", sort_order=5),
     ]
     class_methods = {
         "Vendor\\A\\Plugin\\Around": {"aroundSave"},
         "Vendor\\B\\Plugin\\Around": {"aroundSave"},
         "Vendor\\C\\Plugin\\Before": {"beforeSave"},
-        "Vendor\\D\\Plugin\\After": {"afterSave"},
+        "Vendor\\D\\Plugin\\Second": {"beforeSave"},
     }
 
     findings = detect_plugin_conflicts(plugins, class_methods)
@@ -204,7 +204,7 @@ def test_an_around_conflict_does_not_suppress_an_unrelated_sort_order_collision(
     sort_order_message = next(m for m in messages if "sortOrder" in m)
     assert "Vendor\\A\\Plugin\\Around" in around_message
     assert "Vendor\\C\\Plugin\\Before" in sort_order_message
-    assert "Vendor\\D\\Plugin\\After" in sort_order_message
+    assert "Vendor\\D\\Plugin\\Second" in sort_order_message
     assert "Vendor\\A\\Plugin\\Around" not in sort_order_message
 
     # Every module in the whole group still gets every emitted message for
@@ -321,3 +321,33 @@ def test_every_group_with_the_same_sort_order_is_reported_whatever_the_row_order
 
     assert [module_id for module_id, _ in findings] == [1, 2, 3, 4]
     assert detect_plugin_conflicts(plugins[::-1], class_methods) == findings
+
+
+def test_a_plugin_switched_off_by_another_module_does_not_conflict_there():
+    order = "Vendor\\Module\\Model\\Order"
+    plugins = [
+        _plugin(1, "Vendor_A", plugin_class="A", plugin_name="a"),
+        _plugin(2, "Vendor_B", plugin_class="B", plugin_name="b", area="frontend"),
+        _plugin(3, "Vendor_C", plugin_class="C", plugin_name="c", area="adminhtml"),
+    ]
+    methods = {name: {"aroundSave"} for name in "ABC"}
+
+    def conflicts(disabled):
+        return {module_id for module_id, _ in detect_plugin_conflicts(plugins, methods, disabled)}
+
+    assert conflicts(set()) == {1, 2, 3}
+    assert conflicts({(order, "a", "global")}) == set()
+    assert conflicts({(order, "a", "frontend")}) == {1, 3}
+    assert conflicts({(order, "c", "adminhtml"), ("Vendor\\Other", "a", "global")}) == {1, 2}
+
+
+def test_before_and_after_never_compete_but_two_of_a_kind_and_an_around_do():
+    plugins = [_plugin(n, f"Vendor_{name}", plugin_class=name) for n, name in enumerate("ABC", 1)]
+
+    def conflicts(*hooks):
+        methods = {name: {f"{hook}Save"} for name, hook in zip("ABC", hooks, strict=False)}
+        return {module_id for module_id, _ in detect_plugin_conflicts(plugins, methods)}
+
+    assert conflicts("before", "after") == set()
+    assert conflicts("before", "after", "before") == {1, 3}
+    assert conflicts("before", "after", "around") == {1, 2, 3}
