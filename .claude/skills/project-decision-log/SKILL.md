@@ -5417,3 +5417,9 @@ module lost its conflict findings when it was saved, and they came back only aft
 last module. Closing the tab in between left a 760-module store with 70 of 1686 until the
 next complete scan. Now each check replaces its own findings at the end
 (`_CROSS_MODULE_CHECK_TYPES`). The scan itself still ends with the tab.
+
+**A removed module stays in the past of the fleet trend (recorded 2026-12-24):** its
+history was deleted with it, so the chart lowered every past point instead of showing a
+drop on the day of the removal. The removal row now keeps the history
+(`module_removals.history`), for as long as snapshots are kept. A store removed by hand on
+the Repos page is forgotten completely, past points included.
