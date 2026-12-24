@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ModuleHistorySnapshot
+from app.models import ModuleHistorySnapshot, ModuleRemoval
 
 
 @dataclass
@@ -38,6 +38,8 @@ async def get_fleet_trend(session: AsyncSession) -> list[FleetTrendPoint]:
     to change. A check_type that drops to 0 is removed from `counts` rather
     than kept at 0, so a point's keys are always "categories with real,
     current findings," not every category ever seen.
+
+    A module that is gone from disk counts until the scan that noticed it.
     """
     rows = (
         await session.execute(
@@ -49,16 +51,26 @@ async def get_fleet_trend(session: AsyncSession) -> list[FleetTrendPoint]:
         )
     ).all()
 
-    latest_by_module: dict[int, dict[str, int]] = {}
+    events: list[tuple[datetime, tuple[str, int], dict[str, int]]] = [
+        (scanned_at, ("module", module_id), finding_counts) for module_id, scanned_at, finding_counts in rows
+    ]
+    for removal in await session.scalars(select(ModuleRemoval)):
+        key = ("removed", removal.id)
+        events.extend((datetime.fromisoformat(at), key, finding_counts) for at, finding_counts in removal.history)
+        if removal.history:
+            events.append((removal.removed_at, key, {}))
+    events.sort(key=lambda event: event[0])
+
+    latest_by_module: dict[tuple[str, int], dict[str, int]] = {}
     fleet_counts: dict[str, int] = {}
     points: list[FleetTrendPoint] = []
-    for module_id, scanned_at, finding_counts in rows:
-        previous = latest_by_module.get(module_id, {})
+    for scanned_at, key, finding_counts in events:
+        previous = latest_by_module.get(key, {})
         for check_type, count in previous.items():
             fleet_counts[check_type] = fleet_counts.get(check_type, 0) - count
         for check_type, count in finding_counts.items():
             fleet_counts[check_type] = fleet_counts.get(check_type, 0) + count
-        latest_by_module[module_id] = dict(finding_counts)
+        latest_by_module[key] = dict(finding_counts)
 
         if points and points[-1].scanned_at == scanned_at:
             points.pop()

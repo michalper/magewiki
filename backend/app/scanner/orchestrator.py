@@ -879,15 +879,20 @@ async def _remove_modules_gone_from_disk(
     result.warnings.extend(f"removed {name}: no longer found on disk" for _id, name, _created_at in gone)
     gone_ids = [module_id for module_id, _name, _created_at in gone]
     snapshots = await session.execute(
-        select(ModuleHistorySnapshot.module_id, ModuleHistorySnapshot.finding_counts)
+        select(ModuleHistorySnapshot.module_id, ModuleHistorySnapshot.scanned_at, ModuleHistorySnapshot.finding_counts)
         .where(ModuleHistorySnapshot.module_id.in_(gone_ids))
         .order_by(ModuleHistorySnapshot.id)
     )
-    # The last snapshot of a module wins.
-    last_total = {module_id: sum(finding_counts.values()) for module_id, finding_counts in snapshots}
+    history: dict[int, list[Any]] = defaultdict(list)
+    for module_id, scanned_at, finding_counts in snapshots:
+        history[module_id].append([scanned_at.isoformat(), finding_counts])
     session.add_all(
         ModuleRemoval(
-            repo_root=str(root), module_name=name, known_since=created_at, total_findings=last_total.get(module_id, 0)
+            repo_root=str(root),
+            module_name=name,
+            known_since=created_at,
+            total_findings=sum(history[module_id][-1][1].values()) if history[module_id] else 0,
+            history=history[module_id],
         )
         for module_id, name, created_at in gone
     )

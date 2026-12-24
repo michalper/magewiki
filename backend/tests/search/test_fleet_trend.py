@@ -1,10 +1,12 @@
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
-from app.models import Module, ModuleHistorySnapshot
+from app.models import Module, ModuleHistorySnapshot, ModuleRemoval
+from app.scanner.orchestrator import scan_repository
 from app.search.fleet_trend import get_fleet_trend
 
 
@@ -180,3 +182,36 @@ async def test_fleet_trend_has_one_point_per_scan(db_session):
 
     await db_session.execute(delete(Module).where(Module.id.in_([m.id for m in modules])))
     await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_removed_module_counts_until_the_scan_that_noticed_it(tmp_path, db_session):
+    for name in ("Kept", "Gone"):
+        module_dir = tmp_path / "app" / "code" / "Vendor" / name
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text(f'<config><module name="Vendor_{name}"/></config>')
+        (module_dir / "registration.php").write_text("<?php")
+        (module_dir / "composer.json").write_text("{}")
+    await scan_repository(str(tmp_path), db_session)
+    before = await get_fleet_trend(db_session)
+    snapshot = await db_session.scalar(
+        select(ModuleHistorySnapshot)
+        .join(Module)
+        .where(Module.repo_root == str(tmp_path), Module.name == "Vendor_Gone")
+    )
+    findings, scanned_at = sum(snapshot.finding_counts.values()), snapshot.scanned_at
+    assert findings > 0
+
+    shutil.rmtree(tmp_path / "app" / "code" / "Vendor" / "Gone")
+    await scan_repository(str(tmp_path), db_session)
+    after = await get_fleet_trend(db_session)
+
+    def total_at(points, at):
+        return next(p.total_findings for p in points if p.scanned_at == at)
+
+    assert total_at(after, scanned_at) == total_at(before, scanned_at)
+    removed_at = await db_session.scalar(
+        select(ModuleRemoval.removed_at).where(ModuleRemoval.repo_root == str(tmp_path))
+    )
+    index = next(i for i, p in enumerate(after) if p.scanned_at == removed_at)
+    assert after[index].total_findings == after[index - 1].total_findings - findings
