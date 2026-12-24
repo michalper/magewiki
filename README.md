@@ -207,11 +207,12 @@ the same thing — all free, parser-derived, zero AI involved:
 
 - **Plugin conflicts** — two modules each hooking the same class/method with an
   `around` plugin (execution order isn't guaranteed), or colliding on the exact
-  same `sortOrder`.
+  same `sortOrder`. Switched-off plugins, and a `before` next to an `after`
+  (always run in that order), are left out.
 - **Composer version conflicts** — two modules requiring incompatible version
   ranges of the same package (including `magento/module-*` packages between
   extensions targeting different Magento versions) — `composer install` can only
-  resolve one version for the whole store.
+  resolve one version for the whole store. `require-dev` packages don't count.
 - **webapi.xml route conflicts** — two modules declaring the exact same REST
   route (`url` + HTTP method); Magento merges every module's route table, and an
   exact duplicate means one module's service silently wins.
@@ -268,6 +269,10 @@ the same thing — all free, parser-derived, zero AI involved:
   places.
 - **Extension attribute conflicts** — two modules adding the same field to the
   same data interface with different types.
+
+A separate **undeclared dependency** check flags a module that uses another
+module's class without declaring it in `module.xml` or `composer.json`: it breaks
+in a store where the other module isn't installed.
 
 A separate, per-module **missing ACL** check flags a `Controller/Adminhtml/*`
 class with no resolvable `ADMIN_RESOURCE` constant — that admin action is
@@ -326,6 +331,12 @@ read-only, on-demand query against the last scan's data (the module's own `requi
 Magento's public GitHub mirror and cached) — it never triggers a rescan and never writes to
 a real quality finding, so checking a hypothetical version never pollutes the dashboard.
 
+## Removing a store
+
+The "Remove" button on the Repos page makes MageWiki forget a store: its modules, findings, and
+history. The store's own files aren't touched. This also cleans up after deployments through
+a link such as `current -> releases/12`, where each release shows up as a new store.
+
 ## Health report
 
 A "Download health report" button on each repo card produces a plain Markdown file — module
@@ -351,16 +362,17 @@ cloning the same repos:
 | PHPStan findings | 24,360 |
 | phpcs violations (project's own ruleset, not a generic default) | 10,828 |
 
-The one worth calling out specifically: **MageWiki found 160 real plugin-conflict
-findings inside Magento's own core codebase** — e.g. `Magento_CatalogSearch`'s
+The one worth calling out specifically: **MageWiki found 69 real plugin conflicts
+inside Magento's own core codebase** (162 findings, because each conflict is shown on
+every module involved; `app/code` of the development branch, December 2026) — e.g. `Magento_CatalogSearch`'s
 `around` plugin on `Catalog\Model\ResourceModel\Product::save` and
 `Magento_Quote`'s `after` plugin on the same method both default to
 `sortOrder` 0, making their relative execution order genuinely ambiguous. This
 isn't a contrived example; it's Magento's shipped core, and anyone can verify
 it by scanning the same checkout.
 
-The hardcoded-secret scanner stays quiet on clean code: one finding on the whole
-of Magento core, a made-up login in a URL inside a test. Passwords and keys in
+The hardcoded-secret scanner stays quiet on clean code: no finding on the whole
+of Magento core. Passwords and keys in
 the usual shapes (constants, properties, array keys, defaults in `config.xml`)
 are reported.
 

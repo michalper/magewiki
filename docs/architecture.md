@@ -2,7 +2,7 @@
 
 This is the "why", not the "what" — for the implementation itself, read the code;
 for the full, dated decision log (including every production bug found along the
-way), read `CLAUDE.md`. This document pulls out the pieces most relevant to how
+way), read the [decision log](../.claude/skills/project-decision-log/SKILL.md). This document pulls out the pieces most relevant to how
 the retrieval and agent layer is actually built, for anyone evaluating the design
 rather than just running the app.
 
@@ -48,7 +48,7 @@ schema, call the model, dispatch whichever tool it picked, feed the result back,
 repeat until it answers or hits a call-count ceiling. A framework earns its
 keep when it's abstracting away real incidental complexity (retries, backoff,
 provider-specific request shaping) — LiteLLM already does that one layer down.
-Above that, this agent's actual logic (seven tools, a system prompt, a loop) is
+Above that, this agent's actual logic (16 tools, a system prompt, a loop) is
 small enough that a framework would be abstracting over *itself*, not over
 complexity that was actually there.
 
