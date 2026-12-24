@@ -588,8 +588,6 @@ export default function ModulesPage() {
         } else if (event.event === "done") {
           setScanStatus("done");
           setScanResult(event.result);
-          void queryClient.invalidateQueries({ queryKey: ["modules"] });
-          void queryClient.invalidateQueries({ queryKey: ["module"] });
         } else {
           // Defensive: ScanStreamEvent's own type is exhaustively discovered |
           // store | module | done | error, so this "else" can only ever hold
@@ -609,6 +607,11 @@ export default function ModulesPage() {
         setScanStatus("error");
         setScanError((err as Error).message);
       }
+    } finally {
+      // Everything, not just the lists on this page: Repos and Stats would show
+      // the numbers from before the scan for up to 30 s (see providers.tsx). A
+      // scan that failed halfway has saved modules too.
+      void queryClient.invalidateQueries();
     }
   }
 

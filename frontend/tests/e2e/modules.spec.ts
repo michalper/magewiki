@@ -78,6 +78,40 @@ test("a scan keeps running while the user looks at another page", async ({ page 
   await expect(page.getByRole("button", { name: "Scan", exact: true })).toBeEnabled();
 });
 
+test("Repos shows the new numbers right after a scan", async ({ page }) => {
+  let moduleCount = 1;
+  const result = {
+    repository: "/store", duration_seconds: 1, modules_found: 2, modules_created: 1, modules_updated: 1,
+    classes_total: 0, plugins_total: 0, observers_total: 0, tasks_enqueued: 0, warnings: [], modules: [],
+    stores_scanned: 1,
+  };
+  await page.route("**/repos", async (route) => {
+    // The page itself has the same address as the API call.
+    if (route.request().resourceType() === "document") return route.continue();
+    const response = await route.fetch();
+    if (!response.headers()["content-type"]?.includes("json")) return route.fulfill({ response });
+    const [repo] = await response.json();
+    await route.fulfill({ response, json: [{ ...repo, module_count: moduleCount }] });
+  });
+  await page.route("**/scan/stream", async (route) => {
+    moduleCount = 2;
+    await route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: done\ndata: ${JSON.stringify({ result })}\n\n`,
+    });
+  });
+
+  await page.goto("/repos");
+  await expect(page.getByText("1 module", { exact: true })).toBeVisible();
+  // Through the links, not page.goto(), which would start with nothing remembered.
+  await page.getByRole("link", { name: "Modules", exact: true }).click();
+  await page.getByLabel("Path to scan").fill("/store");
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+  await expect(page.getByText("Found 2 modules (1 created, 1 updated)")).toBeVisible();
+  await page.getByRole("link", { name: "Repos", exact: true }).click();
+  await expect(page.getByText("2 modules", { exact: true })).toBeVisible();
+});
+
 test("scanning a path outside the configured scan roots shows the real error", async ({ page }) => {
   await page.goto("/modules");
   await page.getByLabel("Path to scan").fill("/this/path/does/not/exist");

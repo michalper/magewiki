@@ -682,6 +682,38 @@ describe("ModulesPage", () => {
       for (const warning of warnings) expect(screen.getByText(warning)).toBeInTheDocument();
     });
 
+    it.each(["done", "error"])("marks the numbers of other pages as out of date after a scan (%s)", async (outcome) => {
+      mockApi();
+      streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ScanStreamEvent) => void) => {
+        if (outcome === "error") throw new Error("connection lost");
+        onEvent({
+          event: "done",
+          result: {
+            repository: "/sites/store-a", duration_seconds: 1, modules_found: 1, modules_created: 1, modules_updated: 0,
+            classes_total: 0, plugins_total: 0, observers_total: 0, tasks_enqueued: 1, warnings: [], modules: [],
+            stores_scanned: 1,
+          },
+        });
+      });
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+      const otherPages = [["fleet-trend"], ["modules-overlap"]];
+      for (const key of otherPages) queryClient.setQueryData(key, []);
+      const user = userEvent.setup();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <ModulesPage />
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() => expect(screen.getByLabelText("Path to scan")).toBeInTheDocument());
+      await user.type(screen.getByLabelText("Path to scan"), "/sites/store-a");
+      await user.click(screen.getByRole("button", { name: "Scan" }));
+
+      await waitFor(() => {
+        for (const key of otherPages) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      });
+    });
+
     it("throttles the modules-list refetch to every 5th module event", async () => {
       mockApi();
       streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ScanStreamEvent) => void) => {
