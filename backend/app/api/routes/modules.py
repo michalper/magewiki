@@ -50,6 +50,7 @@ from app.scanner.orchestrator import (
     scan_paths,
     scan_paths_events,
 )
+from app.search.code_dependencies import NOT_TEST_CODE
 from app.search.fleet_trend import get_fleet_trend
 from app.search.module_overlap import find_module_overlap
 from app.search.similar_modules import find_duplicate_module_pairs, find_similar_modules
@@ -1415,7 +1416,7 @@ async def get_module_dependency_graph(
                 discovered.add(m.id)
             return node_id
 
-        own_fqcns = (await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == module.id))).all()
+        own_fqcns = (await session.scalars(select(PhpClass.fqcn).where(PhpClass.module_id == module.id, NOT_TEST_CODE))).all()
 
         dependencies = (
             await session.scalars(select(ModuleDependency).where(ModuleDependency.module_id == module.id))
@@ -1452,6 +1453,7 @@ async def get_module_dependency_graph(
                     .join(PhpClass, PhpClass.module_id == Module.id)
                     .where(
                         PhpClass.fqcn.in_([pref.for_type for pref in preferences]),
+                        NOT_TEST_CODE,
                         Module.repo_root == module.repo_root,
                     )
                 )
@@ -1483,6 +1485,7 @@ async def get_module_dependency_graph(
                     .join(PhpClass, PhpClass.module_id == Module.id)
                     .where(
                         PhpClass.fqcn.in_([plugin.intercepted_type for plugin in plugins]),
+                        NOT_TEST_CODE,
                         Module.repo_root == module.repo_root,
                     )
                 )

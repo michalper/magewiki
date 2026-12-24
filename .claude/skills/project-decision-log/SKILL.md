@@ -5460,4 +5460,9 @@ an excluded path as a pattern, so in such a store they also analysed each module
 vendor/ and Test/. The special characters now become "any one character" in the patterns.
 Migration 0066 runs the three tools once more there.
 
-
+**Classes in a module's tests don't make it their owner (recorded 2026-12-24):** Klaviyo and
+Buckaroo ship stand-ins for Magento classes in Test/. The app took Klaviyo for the owner of
+`ScopeConfigInterface` and reported about 200 core modules as using it without declaring it,
+and removing it as breaking most of the store. Classes under a module's own Test/, Tests/ or
+dev/tests/ now don't count for ownership or dependencies (`NOT_TEST_CODE`). They stay in the
+catalog, so `find_by_class` still finds them.

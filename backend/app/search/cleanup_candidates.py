@@ -12,6 +12,7 @@ from app.models import (
     ModuleQualityFinding,
     PhpClass,
 )
+from app.search.code_dependencies import NOT_TEST_CODE
 
 
 @dataclass
@@ -53,7 +54,7 @@ async def find_orphaned_disabled_modules(session: AsyncSession, limit: int = 20)
         select(DiPreference.id)
         .join(PhpClass, PhpClass.fqcn == DiPreference.for_type)
         .join(referrer, referrer.id == DiPreference.module_id)
-        .where(PhpClass.module_id == Module.id, referrer.repo_root == Module.repo_root)
+        .where(PhpClass.module_id == Module.id, NOT_TEST_CODE, referrer.repo_root == Module.repo_root)
         .correlate(Module)
         .exists()
     )
@@ -61,7 +62,7 @@ async def find_orphaned_disabled_modules(session: AsyncSession, limit: int = 20)
         select(DiPlugin.id)
         .join(PhpClass, PhpClass.fqcn == DiPlugin.intercepted_type)
         .join(referrer, referrer.id == DiPlugin.module_id)
-        .where(PhpClass.module_id == Module.id, referrer.repo_root == Module.repo_root)
+        .where(PhpClass.module_id == Module.id, NOT_TEST_CODE, referrer.repo_root == Module.repo_root)
         .correlate(Module)
         .exists()
     )
