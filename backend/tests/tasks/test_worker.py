@@ -5,11 +5,13 @@ import pytest
 from arq.constants import default_queue_name, in_progress_key_prefix
 from arq.worker import Worker, func
 
+from app.scanner.alerts import ALERT_MAX_TRIES
 from app.tasks import worker as worker_module
 from app.tasks.jobs import (
     AI_JOB_TIMEOUT_SECONDS,
     analyze_file,
     embed_chunks,
+    resend_quality_alert,
     scan_repository_job,
     synthesize_module,
 )
@@ -20,8 +22,10 @@ from app.tasks.worker import JOB_LOCK_SECONDS, SCAN_TIMEOUT_SECONDS, WorkerSetti
 def test_worker_settings_registers_every_job_function():
     pipeline = WorkerSettings.functions[:3]
     assert [f.coroutine for f in pipeline] == [analyze_file, synthesize_module, embed_chunks]
-    assert all(f.keep_result_s == 0 for f in WorkerSettings.functions)
+    assert all(f.keep_result_s == 0 for f in WorkerSettings.functions[:4])
     assert WorkerSettings.functions[3].coroutine is scan_repository_job
+    assert WorkerSettings.functions[4].coroutine is resend_quality_alert
+    assert WorkerSettings.functions[4].max_tries == ALERT_MAX_TRIES
 
 
 def test_scans_are_not_cut_off_after_arqs_default_five_minutes():

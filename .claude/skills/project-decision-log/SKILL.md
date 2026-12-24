@@ -5368,6 +5368,11 @@ store. Before, three stores left a third of the results for different content.
 because each of those costs an AI analysis when it changes. Rules in another file that
 the module's file refers to aren't followed.
 
+**An alert that couldn't be delivered is sent again (recorded 2026-12-24):** the next scan
+compares with the counts of the scan that found the problem, so an alert lost to a
+receiver that was down never came back. The worker now retries it for about a day
+(`resend_quality_alert`). The weekly digest isn't retried: the next one covers it.
+
 **Version constraints are compared as Composer does it (recorded 2026-12-24):**
 `semver.py` used to drop the suffix of a version, read `>= 7.4` as exactly 7.4 and
 `dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers

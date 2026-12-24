@@ -9,6 +9,7 @@ from arq.typing import WorkerCoroutine
 from arq.worker import Function, func
 
 from app.config import settings
+from app.scanner.alerts import ALERT_MAX_TRIES
 from app.tasks.jobs import (
     AI_JOB_TIMEOUT_SECONDS,
     SCAN_RETRY_SECONDS,
@@ -17,6 +18,7 @@ from app.tasks.jobs import (
     nightly_scan_all,
     prune_module_history,
     refresh_magento_release_cache,
+    resend_quality_alert,
     resume_stranded_modules,
     scan_repository_job,
     synthesize_module,
@@ -73,6 +75,7 @@ class WorkerSettings:
             # It retries while another scan of the same store is running.
             max_tries=SCAN_TIMEOUT_SECONDS // SCAN_RETRY_SECONDS,
         ),
+        func(resend_quality_alert, max_tries=ALERT_MAX_TRIES),
     ]
     cron_jobs: ClassVar[list[CronJob]] = [
         cron(nightly_scan_all, hour=3, minute=0, timeout=SCAN_TIMEOUT_SECONDS),

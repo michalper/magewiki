@@ -1,9 +1,19 @@
 import logging
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
+from redis.exceptions import RedisError
+
+from app.tasks.queue import get_arq_pool
 
 logger = logging.getLogger(__name__)
+
+# The first retry of a failed alert; each next one waits this much longer than the
+# one before it, which makes ALERT_MAX_TRIES of them cover about a day. arq keeps a
+# job for a day after its first planned start, so more would never run.
+ALERT_RETRY_SECONDS = 10 * 60
+ALERT_MAX_TRIES = 16
 
 
 @dataclass
@@ -53,6 +63,12 @@ def _format_text(repo_root: str, module_alerts: list[ModuleAlert]) -> str:
     return "\n".join(lines)
 
 
+async def post_alert(webhook_url: str, payload: dict[str, Any]) -> None:
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(webhook_url, json=payload)
+        response.raise_for_status()
+
+
 async def send_quality_alert(webhook_url: str, repo_root: str, module_alerts: list[ModuleAlert]) -> None:
     """One POST per scan_repository run (not one per module) -- a repo with
     several new issues at once should read as one summary notification, not
@@ -63,9 +79,9 @@ async def send_quality_alert(webhook_url: str, repo_root: str, module_alerts: li
     directly with zero adapter code, since both expect exactly {"text": ...}
     at minimum.
 
-    Fails open on any HTTP error -- same convention as every other outgoing
-    call in this codebase (e.g. app/scanner/magento_github.py): a flaky
-    webhook endpoint must never fail the scan itself.
+    A flaky webhook endpoint must never fail the scan itself. The worker tries
+    again later (resend_quality_alert): the next scan compares with this one's
+    counts, so it would never send this alert.
     """
     if not webhook_url or not module_alerts:
         return
@@ -92,8 +108,12 @@ async def send_quality_alert(webhook_url: str, repo_root: str, module_alerts: li
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(webhook_url, json=payload)
-            response.raise_for_status()
-    except httpx.HTTPError:
-        logger.exception("quality-alert webhook POST to %r failed", webhook_url)
+        await post_alert(webhook_url, payload)
+    except httpx.HTTPError as exc:
+        # Not the error's text: it contains the address, usually with a secret in it.
+        logger.warning("quality-alert webhook POST failed (%s), the worker will try again", type(exc).__name__)
+        try:
+            pool = await get_arq_pool()
+            await pool.enqueue_job("resend_quality_alert", payload, _defer_by=ALERT_RETRY_SECONDS)
+        except RedisError:
+            logger.exception("could not queue the quality alert for %s, it is lost", repo_root)
