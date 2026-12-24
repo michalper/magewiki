@@ -46,6 +46,19 @@ describe("SiteHeader", () => {
     await waitFor(() => expect(screen.getByText("API unreachable")).toBeInTheDocument());
   });
 
+  it("notices within half a minute that the API went down", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "ok" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    renderHeader(<SiteHeader />);
+    await waitFor(() => expect(screen.getByText("API online")).toBeInTheDocument());
+
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await waitFor(() => expect(screen.getByText("API unreachable")).toBeInTheDocument());
+    vi.useRealTimers();
+  });
+
   it("marks the active nav link for the current pathname", async () => {
     pathname = "/modules";
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "ok" }) }));

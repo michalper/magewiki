@@ -25,8 +25,14 @@ async function fetchHealth(): Promise<{ status: string }> {
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const healthQuery = useQuery({ queryKey: ["health"], queryFn: fetchHealth, retry: false });
-  const healthy = healthQuery.data?.status === "ok";
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: fetchHealth,
+    retry: false,
+    refetchInterval: 30_000,
+  });
+  // After a failed check `data` still holds the last good answer.
+  const healthy = !healthQuery.isError && healthQuery.data?.status === "ok";
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const onboarding = useOnboarding();
 
