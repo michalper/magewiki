@@ -142,6 +142,13 @@ describe("ModuleDetailClient", () => {
     await waitFor(() => expect(screen.getByText("2/10 tests failed · 60% coverage")).toBeInTheDocument());
   });
 
+  it("says why the AI analysis failed", async () => {
+    mockApis({ module: moduleDetail({ state: "failed", last_error: "Insufficient balance" }) });
+    renderWithQueryClient(<ModuleDetailClient id="1" />);
+
+    expect(await screen.findByText("The AI analysis failed: Insufficient balance")).toBeInTheDocument();
+  });
+
   it("says which PHP checks are waiting instead of looking clean", async () => {
     mockApis({ module: moduleDetail({ php_checks_not_run: ["phpstan", "rector"] }) });
     const user = userEvent.setup();
