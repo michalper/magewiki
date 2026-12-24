@@ -2,12 +2,13 @@ import asyncio
 import logging
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import ColumnElement, delete, select, text
+from sqlalchemy import ColumnElement, delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -409,21 +410,9 @@ async def scan_paths_events(path: str, session: AsyncSession) -> AsyncIterator[d
     yield {"event": "done", "result": combined}
 
 
-async def scan_repository_events(repo_root: str, session: AsyncSession) -> AsyncIterator[dict[str, Any]]:
-    """The actual scan — a generator so a streaming caller (POST /scan/stream)
-    can show live progress. Commits per module rather than once at the end
-    specifically so that progress is real: a module is only visible to any
-    other query (including the UI's own) once its own commit lands, not when
-    the whole scan finishes. That rules out the transaction-scoped advisory
-    lock this used before (pg_try_advisory_xact_lock releases at the first
-    commit) — pg_try_advisory_lock/pg_advisory_unlock is session-scoped
-    instead, held for the generator's whole lifetime regardless of how many
-    commits happen in between, and auto-released by Postgres if the
-    connection terminates uncleanly.
-    """
-    root = Path(repo_root).resolve()
-    lock_key = {"repo_root": str(root)}
-
+@asynccontextmanager
+async def _store_lock(repo_root: str) -> AsyncIterator[None]:
+    """One scan or removal of a store at a time, in every process."""
     # A session-level advisory lock is tied to one specific physical
     # connection — but AsyncSession checks out a *new* connection from the
     # pool for each transaction it begins (autobegin after every commit()),
@@ -438,19 +427,50 @@ async def scan_repository_events(repo_root: str, session: AsyncSession) -> Async
     # that, dedicated solely to the lock, independent of whatever connections
     # `session` itself churns through for the actual scan work.
     async with engine.connect() as lock_connection:
+        lock_key = {"repo_root": repo_root}
         lock_acquired = await lock_connection.scalar(
             text("SELECT pg_try_advisory_lock(hashtextextended(:repo_root, 0))"), lock_key
         )
         if not lock_acquired:
-            raise ScanAlreadyInProgressError(f"a scan of {root} is already in progress")
+            raise ScanAlreadyInProgressError(f"a scan of {repo_root} is already in progress")
 
         try:
-            async for event in _run_scan(root, session):
-                yield event
+            yield
         finally:
             await lock_connection.scalar(
                 text("SELECT pg_advisory_unlock(hashtextextended(:repo_root, 0))"), lock_key
             )
+
+
+async def scan_repository_events(repo_root: str, session: AsyncSession) -> AsyncIterator[dict[str, Any]]:
+    """The actual scan — a generator so a streaming caller (POST /scan/stream)
+    can show live progress. Commits per module rather than once at the end
+    specifically so that progress is real: a module is only visible to any
+    other query (including the UI's own) once its own commit lands, not when
+    the whole scan finishes. That rules out the transaction-scoped advisory
+    lock this used before (pg_try_advisory_xact_lock releases at the first
+    commit) — pg_try_advisory_lock/pg_advisory_unlock is session-scoped
+    instead, held for the generator's whole lifetime regardless of how many
+    commits happen in between, and auto-released by Postgres if the
+    connection terminates uncleanly.
+    """
+    root = Path(repo_root).resolve()
+
+    async with _store_lock(str(root)):
+        async for event in _run_scan(root, session):
+            yield event
+
+
+async def remove_store(repo_root: str, session: AsyncSession) -> int:
+    """Delete a store with everything known about it, and return how many modules
+    it had. For one whose folder was moved or deleted: a scan can't tell that apart
+    from a volume that isn't mounted, so it never does this by itself."""
+    async with _store_lock(repo_root):
+        # Every child table references modules.id with ON DELETE CASCADE.
+        removed = await session.scalars(delete(Module).where(Module.repo_root == repo_root).returning(Module.id))
+        module_count = len(removed.all())
+        await session.commit()
+    return module_count
 
 
 # A Postgres deadlock (SQLSTATE 40P01) is transient by construction -- see
@@ -802,6 +822,14 @@ async def _remove_modules_gone_from_disk(
     and is kept.
     """
     if not anything_discovered:
+        known = await session.scalar(select(func.count()).where(Module.repo_root == str(root)))
+        if known:
+            message = (
+                f"no modules found in {root}: the {known} known from earlier scans are kept. "
+                "If this store is gone, remove it on the Repos page."
+            )
+            result.warnings.append(message)
+            logger.warning(message)  # nobody sees the result of a nightly scan
         return
     gone = (
         await session.execute(

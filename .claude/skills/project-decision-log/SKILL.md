@@ -5292,6 +5292,13 @@ removal impact, the dependency graph, cleanup candidates and conflicts missed th
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
 
+**A store can be removed (recorded 2026-12-24):** a store whose folder was moved or
+deleted stayed forever and counted in every total, because a scan can't tell that from a
+volume that isn't mounted. The Repos page now marks such a store and has a Remove button
+(`DELETE /repos`, behind the access token). The removal isn't in the weekly digest, which
+would list every module. A store is still known by its real path, so scanning a
+`current -> releases/N` symlink makes a new store on each deploy.
+
 **The module description prompt has a size limit (recorded 2026-12-24):** it listed
 every class and file summary, 160,000 tokens for `Magento_Catalog`, more than common
 models accept, so the module could never get a description. Above 200,000 characters
