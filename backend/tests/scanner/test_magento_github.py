@@ -1,3 +1,6 @@
+import json
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 from sqlalchemy import delete
@@ -5,6 +8,7 @@ from sqlalchemy import delete
 from app.config import settings
 from app.models import PackagistCache
 from app.scanner.magento_github import (
+    GitHubUnavailableError,
     fetch_release_component_versions,
     fetch_release_php_constraint,
     resolve_latest_release,
@@ -190,23 +194,50 @@ async def test_fetch_release_component_versions_filters_to_magento_packages(db_s
     assert await fetch_release_component_versions(db_session, "2.4.8") == {"magento/framework": "103.0.0"}
 
 
+class _NotJsonClient(_FakeAsyncClient):
+    """200 with a page instead of JSON, e.g. from a proxy."""
+
+    async def get(self, url, *a, **k):
+        response = _FakeResponse({})
+        response.json = lambda: json.loads("<html>")
+        return response
+
+
+class _RaisingClient(_FakeAsyncClient):
+    async def get(self, *a, **k):
+        raise httpx.ConnectError("connection refused")
+
+
 @pytest.mark.asyncio
-async def test_fetch_raw_json_returns_none_on_an_http_error(db_session, monkeypatch):
-    await _clear_cache(db_session, "magento-github:2.4.8:composer.json")
+@pytest.mark.parametrize("client", [_NotJsonClient, _RaisingClient])
+async def test_without_an_answer_the_expired_one_is_used(db_session, monkeypatch, client):
+    """Otherwise every blocking upgrade finding disappeared during an outage."""
+    release_key, composer_key = "magento-github:latest-stable-release", "magento-github:2.4.8:composer.json"
+    await _clear_cache(db_session, release_key, composer_key)
+    monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: client({}))
 
-    class _RaisingClient:
-        async def __aenter__(self):
-            return self
+    with pytest.raises(GitHubUnavailableError):
+        await resolve_latest_release(db_session)
+    with pytest.raises(GitHubUnavailableError):
+        await fetch_release_php_constraint(db_session, "2.4.8")
 
-        async def __aexit__(self, *args):
-            return False
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    for key, answer in ((release_key, {"tag_name": "2.4.8"}), (composer_key, {"require": {"php": "~8.3.0"}})):
+        db_session.add(PackagistCache(cache_key=key, response_json=answer, fetched_at=long_ago))
+    await db_session.commit()
 
-        async def get(self, *a, **k):
-            raise httpx.ConnectError("connection refused")
+    assert await resolve_latest_release(db_session) == "2.4.8"
+    assert await fetch_release_php_constraint(db_session, "2.4.8") == "~8.3.0"
+    await _clear_cache(db_session, release_key, composer_key)
 
-    monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: _RaisingClient())
 
-    assert await fetch_release_php_constraint(db_session, "2.4.8") is None
+@pytest.mark.asyncio
+async def test_a_version_cannot_change_the_address(db_session, monkeypatch):
+    client = _FakeAsyncClient({"composer.json": 404})
+    monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", lambda *a, **k: client)
+
+    assert await fetch_release_php_constraint(db_session, "2.4.6/../2.4.9") is None
+    assert client.calls[0].endswith("/magento2/2.4.6%2F..%2F2.4.9/composer.json")
 
 
 @pytest.mark.asyncio

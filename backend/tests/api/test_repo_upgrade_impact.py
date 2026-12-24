@@ -6,6 +6,8 @@ from sqlalchemy import delete
 
 from app.main import app
 from app.models import ComposerPackageRequirement, Module, PackagistCache
+from app.scanner.magento_github import GitHubUnavailableError
+from app.scanner.packagist_cache import set_cached
 
 REPO_ROOT = "/tmp/upgrade-impact-test-repo"
 
@@ -185,3 +187,33 @@ async def test_real_unmocked_fetch_calls_do_not_touch_the_session_concurrently(d
     body = response.json()
     assert len(body["blocked_modules"]) == 1
     assert body["blocked_modules"][0]["findings"][0]["check_type"] == "magento_php_incompatible"
+
+
+@pytest.mark.asyncio
+async def test_no_answer_from_github_is_not_an_unknown_version(monkeypatch):
+    async def _unavailable(session, tag):
+        raise GitHubUnavailableError("boom")
+
+    monkeypatch.setattr("app.api.routes.modules.fetch_release_php_constraint", _unavailable)
+
+    response = await _get("2.4.9")
+
+    assert response.status_code == 503
+    assert "GitHub" in response.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_fetched_release_is_cached_for_the_next_question(db_session, monkeypatch):
+    key = "magento-github:2.4.7-cache-test:composer.json"
+
+    async def _fetch(session, tag):
+        await set_cached(session, key, {"require": {"php": "~8.1.0"}})
+        return "~8.1.0"
+
+    monkeypatch.setattr("app.api.routes.modules.fetch_release_php_constraint", _fetch)
+
+    await _get("2.4.7-cache-test")
+
+    assert await db_session.get(PackagistCache, key) is not None
+    await db_session.execute(delete(PackagistCache).where(PackagistCache.cache_key == key))
+    await db_session.commit()

@@ -11,11 +11,13 @@ CLAUDE.md's Phase 13 decision note.
 """
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models import PackagistCache
 from app.scanner.packagist_cache import get_cached, set_cached
 
 _HEADERS = {"User-Agent": "magewiki-ai (https://github.com/michalper/magewiki)"}
@@ -40,6 +42,29 @@ def _headers() -> dict[str, str]:
     return _HEADERS
 
 
+class GitHubUnavailableError(Exception):
+    """GitHub gave no usable answer and no earlier one is stored. Not the same as
+    "no such release", and callers must not present it as "no problems"."""
+
+
+async def _get_json(session: AsyncSession, cache_key: str, url: str) -> Any:
+    """The answer from GitHub, None on a 404, or an expired cached answer (in the
+    cached form) when GitHub doesn't respond: day-old data beats none, same as
+    fetch_many_with_cache."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0, headers=_headers()) as client:
+            response = await client.get(url)
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            return response.json()
+    except (httpx.HTTPError, ValueError) as exc:  # ValueError: not JSON, e.g. a proxy's error page
+        expired = await session.get(PackagistCache, cache_key)
+        if expired is None:
+            raise GitHubUnavailableError(url) from exc
+        return expired.response_json
+
+
 async def resolve_latest_release(session: AsyncSession) -> str | None:
     """The tag_name of the highest stable release (2.4.9, 2.4.8-p5, never an alpha
     or beta). By version, not by date: patches for older lines come out later."""
@@ -48,15 +73,11 @@ async def resolve_latest_release(session: AsyncSession) -> str | None:
     if cached is not None:
         return cached.get("tag_name")
 
-    try:
-        async with httpx.AsyncClient(timeout=10.0, headers=_headers()) as client:
-            response = await client.get(_RELEASES_URL)
-            response.raise_for_status()
-            releases: list[dict[str, Any]] = response.json()
-    except httpx.HTTPError:
-        return None
+    releases = await _get_json(session, cache_key, _RELEASES_URL)
+    if isinstance(releases, dict):
+        return releases.get("tag_name")
 
-    stable = [match for release in releases if (match := _STABLE_TAG_RE.fullmatch(release.get("tag_name", "")))]
+    stable = [match for release in releases or [] if (match := _STABLE_TAG_RE.fullmatch(release.get("tag_name", "")))]
     if not stable:
         return None
     tag_name = max(stable, key=lambda match: [int(part or 0) for part in match.groups()]).group()
@@ -71,17 +92,10 @@ async def _fetch_raw_json(session: AsyncSession, tag: str, filename: str) -> dic
     if cached is not None:
         return cached
 
-    try:
-        async with httpx.AsyncClient(timeout=30.0, headers=_headers()) as client:
-            response = await client.get(_RAW_FILE_URL_TEMPLATE.format(tag=tag, filename=filename))
-            if response.status_code == 404:
-                return None
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
-    except httpx.HTTPError:
-        return None
-
-    await set_cached(session, cache_key, data)
+    url = _RAW_FILE_URL_TEMPLATE.format(tag=quote(tag, safe=""), filename=filename)
+    data: dict[str, Any] | None = await _get_json(session, cache_key, url)
+    if data is not None:
+        await set_cached(session, cache_key, data)
     return data
 
 

@@ -98,18 +98,8 @@ async def test_fails_open_when_the_release_cannot_be_resolved(db_session, monkey
 
 
 @pytest.mark.asyncio
-async def test_magento_github_fails_open_on_http_error(db_session, monkeypatch):
-    """resolve_latest_release itself (app/scanner/magento_github.py), one
-    layer below check_magento_upgrade_readiness — never raises on a flaky
-    GitHub call. Clears its cache row first: packagist_cache is a real,
-    test-session-persistent table (no per-test rollback), and this is the
-    one test here that exercises the cache miss path directly rather than
-    through a mock, so a stale cached value from an earlier real call would
-    silently shadow it.
-    """
+async def test_no_answer_from_github_is_not_the_same_as_no_findings(db_session, monkeypatch):
     import httpx
-
-    from app.scanner.magento_github import resolve_latest_release
 
     await db_session.execute(delete(PackagistCache).where(PackagistCache.cache_key == "magento-github:latest-stable-release"))
 
@@ -128,4 +118,4 @@ async def test_magento_github_fails_open_on_http_error(db_session, monkeypatch):
 
     monkeypatch.setattr("app.scanner.magento_github.httpx.AsyncClient", _RaisingClient)
 
-    assert await resolve_latest_release(db_session) is None
+    assert await check_magento_upgrade_readiness(db_session, "^7.4", {}) is None

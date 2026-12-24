@@ -38,6 +38,7 @@ from app.models import (
 from app.observability import SCAN_DURATION_SECONDS
 from app.sbom import SbomComponentInput, SbomRequirementInput, build_cyclonedx_sbom
 from app.scanner.magento_github import (
+    GitHubUnavailableError,
     fetch_release_component_versions,
     fetch_release_php_constraint,
 )
@@ -818,8 +819,14 @@ async def get_repo_upgrade_impact(
     # comment on the identical fix there -- confirmed directly here too: a
     # real IllegalStateChangeError). Cheap regardless: both read the same
     # tag's composer.json, so the second call is always a cache hit.
-    target_php_constraint = await fetch_release_php_constraint(session, version)
-    component_versions = await fetch_release_component_versions(session, version)
+    try:
+        target_php_constraint = await fetch_release_php_constraint(session, version)
+        component_versions = await fetch_release_component_versions(session, version)
+    except GitHubUnavailableError as exc:
+        raise HTTPException(
+            status_code=503, detail="GitHub, which has the data of Magento releases, didn't answer. Try again later."
+        ) from exc
+    await session.commit()  # the cached release, so the next question doesn't fetch it again
     if target_php_constraint is None and not component_versions:
         raise HTTPException(status_code=404, detail=f"Magento release {version!r} not found")
 

@@ -5,6 +5,7 @@ from arq import Retry
 from sqlalchemy import select, update
 
 from app.models import Chunk, PhpClass, PhpClassMethod
+from app.scanner.magento_github import GitHubUnavailableError
 from app.scanner.orchestrator import ScanAlreadyInProgressError
 from app.tasks import jobs as jobs_module
 from app.tasks.jobs import (
@@ -127,3 +128,16 @@ async def test_refresh_magento_release_cache_fetches_and_commits_when_a_release_
 
     assert ("php", "2.4.8") in calls
     assert ("components", "2.4.8") in calls
+
+
+@pytest.mark.asyncio
+async def test_refresh_magento_release_cache_survives_an_outage(monkeypatch, caplog):
+    async def _unavailable(session):
+        raise GitHubUnavailableError("boom")
+
+    monkeypatch.setattr(jobs_module, "resolve_latest_release", _unavailable)
+
+    with caplog.at_level("WARNING"):
+        await refresh_magento_release_cache(None)
+
+    assert "could not resolve the latest Magento release" in caplog.text

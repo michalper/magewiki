@@ -30,8 +30,7 @@ async def test_the_copy_composer_installed_wins_and_a_rescan_is_free(tmp_path: P
     result = events[-1]["result"]
 
     assert (result.modules_created, result.modules_updated) == (1, 0)
-    # No PHP sidecar runs next to these tests, which is a warning of its own.
-    [warning] = [w for w in result.warnings if not w.startswith("PHP checks")]
+    [warning] = [w for w in result.warnings if "skipped" in w]
     assert "vendor/a-old/same: skipped, Vendor_Same is also in vendor/z-new/same" in warning
     module = await db_session.scalar(select(Module).where(Module.repo_root == str(repo_root)))
     assert module.path == "vendor/z-new/same"
