@@ -36,9 +36,11 @@ LIMIT :limit
 """)
 
 
+# Every module is compared with every other one, so the vectors are read and
+# normalized once; a cosine of two normalized vectors is their inner product.
 _DUPLICATE_PAIRS_SQL = text("""
-WITH module_chunks AS (
-    SELECT c.module_id, c.embedding, m.name, m.composer_name, m.repo_root,
+WITH module_chunks AS MATERIALIZED (
+    SELECT c.module_id, l2_normalize(c.embedding) AS embedding, m.name, m.composer_name, m.repo_root,
            COALESCE(m.composer_name, m.name) AS identity
     FROM chunks c
     JOIN modules m ON m.id = c.module_id
@@ -48,10 +50,10 @@ one_per_pair AS (
     SELECT DISTINCT ON (a.identity, b.identity)
            a.module_id AS a_id, a.name AS a_name, a.composer_name AS a_composer,
            b.module_id AS b_id, b.name AS b_name, b.composer_name AS b_composer,
-           1 - (a.embedding <=> b.embedding) AS similarity
+           -(a.embedding <#> b.embedding) AS similarity
     FROM module_chunks a
     JOIN module_chunks b ON a.identity < b.identity
-    WHERE 1 - (a.embedding <=> b.embedding) >= :min_similarity
+    WHERE -(a.embedding <#> b.embedding) >= :min_similarity
     ORDER BY a.identity, b.identity, a.repo_root = b.repo_root DESC, similarity DESC, a.module_id, b.module_id
 )
 SELECT * FROM one_per_pair
@@ -78,6 +80,19 @@ class DuplicateModulePair:
     module_b_name: str
     module_b_composer_name: str | None
     similarity: float
+
+
+# Changes whenever a module's description, name or store does.
+_MODULE_CHUNKS_VERSION_SQL = text("""
+SELECT md5(string_agg(concat_ws('|', c.id, c.content_hash, m.id, m.name, m.composer_name, m.repo_root), ',' ORDER BY c.id))
+FROM chunks c
+JOIN modules m ON m.id = c.module_id
+WHERE c.chunk_type = 'module'
+""")
+
+# The answers for the current version only: (min_similarity, limit) -> pairs.
+_duplicate_pairs_cache: dict[tuple[float, int], list[DuplicateModulePair]] = {}
+_duplicate_pairs_cache_version: str | None = None
 
 
 async def find_similar_modules(
@@ -133,11 +148,22 @@ async def find_duplicate_module_pairs(
     of one module and mirrored duplicates (A,B and B,A). Like find_similar_modules, the
     min_similarity cutoff and the same-vendor/package exclusion are both
     in the query's WHERE clause, so `LIMIT :limit` is exact.
+
+    Takes seconds for a fleet of 1,500 modules, so the answer is kept in memory
+    until a module description changes.
     """
+    global _duplicate_pairs_cache_version
+    version = await session.scalar(_MODULE_CHUNKS_VERSION_SQL)
+    if version != _duplicate_pairs_cache_version:
+        _duplicate_pairs_cache.clear()
+        _duplicate_pairs_cache_version = version
+    if (cached := _duplicate_pairs_cache.get((min_similarity, limit))) is not None:
+        return cached
+
     rows = (
         await session.execute(_DUPLICATE_PAIRS_SQL, {"limit": limit, "min_similarity": min_similarity})
     ).all()
-    return [
+    pairs = [
         DuplicateModulePair(
             module_a_id=row.a_id,
             module_a_name=row.a_name,
@@ -149,3 +175,7 @@ async def find_duplicate_module_pairs(
         )
         for row in rows
     ]
+    # Another request may have seen a newer version while this one was waiting.
+    if version == _duplicate_pairs_cache_version:
+        _duplicate_pairs_cache[(min_similarity, limit)] = pairs
+    return pairs

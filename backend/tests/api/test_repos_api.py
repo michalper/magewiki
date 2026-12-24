@@ -5,9 +5,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
+from app.config import settings
 from app.db import async_session_factory
 from app.main import app
 from app.models import Module, ModuleQualityFinding
+from app.scanner.orchestrator import _store_lock, scan_repository
 
 
 @pytest.fixture
@@ -114,3 +116,43 @@ async def test_list_repos_aggregates_health_per_repo(repos_fixture):
     assert b["has_readme_count"] == 1
     assert b["has_tests_count"] == 1
     assert b["finding_counts"] == {}
+
+
+def _client() -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+@pytest.mark.asyncio
+async def test_a_store_whose_folder_is_gone_can_be_removed(tmp_path, db_session):
+    store, other = tmp_path / "store", tmp_path / "other"
+    for root in (store, other):
+        module_dir = root / "app" / "code" / "Vendor" / "A"
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text('<config><module name="Vendor_A"/></config>')
+        (module_dir / "registration.php").write_text("<?php")
+        await scan_repository(str(root), db_session)
+    store.rename(tmp_path / "moved")
+
+    result = await scan_repository(str(store), db_session)
+    assert any("no modules found" in w and "the 1 known from earlier scans are kept" in w for w in result.warnings)
+
+    async with _client() as client:
+        missing = {r["repo_root"]: r["folder_missing"] for r in (await client.get("/repos")).json()}
+        assert (missing[str(store)], missing[str(other)]) == (True, False)
+
+        async with _store_lock(str(store)):
+            assert (await client.delete("/repos", params={"repo_root": str(store)})).status_code == 409
+        response = await client.delete("/repos", params={"repo_root": str(store)})
+        assert (response.status_code, response.json()) == (200, {"modules_removed": 1})
+        assert (await client.delete("/repos", params={"repo_root": str(store)})).status_code == 404
+
+        roots = {r["repo_root"] for r in (await client.get("/repos")).json()}
+    assert str(store) not in roots
+    assert str(other) in roots
+
+
+@pytest.mark.asyncio
+async def test_removing_a_store_needs_the_access_token(monkeypatch):
+    monkeypatch.setattr(settings, "write_access_token", "secret")
+    async with _client() as client:
+        assert (await client.delete("/repos", params={"repo_root": "/x"})).status_code == 401
