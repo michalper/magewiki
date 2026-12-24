@@ -5373,6 +5373,12 @@ the module's file refers to aren't followed.
 `dev-master` as version 0. On 5992 real pairs (constraint, advisory range) 494 answers
 differed from composer/semver, now none do. `!=` still counts as "allows everything".
 
+**The PR gate asks in batches and explains its own failures (recorded 2026-12-24):**
+all changed files went into one address, which servers refuse at some 650 files, and git
+wrote non-ASCII names in a form no module matched. Requests are split rather than sent as
+a POST, so a newer gate still works with an older MageWiki. Whatever stops the check fails
+the gate with a reason in the PR comment, without MageWiki's address.
+
 **The PHP tools check files whatever their name (recorded 2026-12-24):**
 
 - **PhpMetrics gets a list of files, not a directory.** In a directory it skips every
