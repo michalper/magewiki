@@ -5351,3 +5351,10 @@ store. Before, three stores left a third of the results for different content.
   failed. PHPMD can't escape a comma, so it runs inside the module and gets ".".
 - Migration `0062` marks both as due again. The `conflict-store` fixture has a class
   with "test" in its name and a folder with a comma.
+
+**A long search query skips names that can't match (recorded 2026-12-24):** the
+trigram comparison ran against every class for every character of the query, so a
+pasted 14,000-character stack trace took about 46 s on 17,000 classes, now 0.2 s. A
+name has at most length + 1 trigrams, so one too short to reach the threshold is
+skipped before the comparison; the results are identical. The trigram indexes stay
+unused: they'd need the `%` operator and a session-wide threshold.
