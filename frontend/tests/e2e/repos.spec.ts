@@ -97,3 +97,38 @@ test("the pages with a store's path and actions don't scroll sideways on a phone
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   }
 });
+
+test("a store whose folder is gone can be removed", async ({ page }) => {
+  // The answers are made up: the other tests need the real stores.
+  const gone = {
+    repo_root: "/sites/gone",
+    folder_missing: true,
+    module_count: 2,
+    enabled_count: 2,
+    has_readme_count: 0,
+    has_tests_count: 0,
+    finding_counts: {},
+    last_scanned_at: "2026-01-01T00:00:00Z",
+  };
+  let removed = false;
+  await page.route(/\/repos(\?repo_root=.*)?$/, async (route) => {
+    if (route.request().resourceType() === "document") return route.fallback();
+    if (route.request().method() === "DELETE") {
+      expect(new URL(route.request().url()).searchParams.get("repo_root")).toBe("/sites/gone");
+      removed = true;
+      return route.fulfill({ json: { modules_removed: 2 } });
+    }
+    return route.fulfill({ json: removed ? [] : [gone] });
+  });
+
+  await page.goto("/repos");
+  await expect(page.getByText("Folder not found")).toBeVisible();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page).toHaveURL("/repos"); // the button lies on a card that is a link
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("/sites/gone")).toBeVisible();
+  await dialog.getByRole("button", { name: "Remove" }).click();
+
+  await expect(page.getByText("No repos scanned yet.")).toBeVisible();
+  await expect(dialog).not.toBeVisible();
+});

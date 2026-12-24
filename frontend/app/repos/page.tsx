@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type MouseEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AccessTokenPrompt } from "@/components/access-token-gate";
 import { QualityBadges } from "@/components/quality-badges";
 import { SeverityBadge } from "@/components/severity-badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { AccessTokenRequiredError } from "@/lib/access-token";
 import { apiFetch, apiUrl } from "@/lib/api";
 import type { components, paths } from "@/lib/api-types";
 import { downloadFile } from "@/lib/csv";
@@ -45,9 +48,49 @@ async function fetchDuplicatePairs(): Promise<DuplicateModulePairEntry[]> {
   return apiFetch("/modules/duplicate-pairs");
 }
 
+function RemoveStoreDialog({ repo, onClose }: { repo: RepoSummary; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const removal = useMutation({
+    mutationFn: () => apiFetch(`/repos?repo_root=${encodeURIComponent(repo.repo_root)}`, { method: "DELETE" }),
+    onSuccess: () => {
+      // Every page counts the store's modules.
+      void queryClient.invalidateQueries();
+      onClose();
+    },
+  });
+
+  return (
+    <Dialog open onOpenChange={onClose}>
+      <DialogContent className="flex flex-col gap-4">
+        <DialogTitle>Remove this store?</DialogTitle>
+        <p className="font-mono text-sm break-all">{repo.repo_root}</p>
+        <p className="text-sm text-muted-foreground">
+          MageWiki forgets its {repo.module_count} module{repo.module_count === 1 ? "" : "s"}, the findings and
+          the history. The store&apos;s own files aren&apos;t touched. Scanning it again brings the modules back,
+          but not the history.
+        </p>
+        {removal.error instanceof AccessTokenRequiredError ? (
+          <AccessTokenPrompt onUnlock={() => removal.mutate()} />
+        ) : (
+          removal.error && <p className="text-sm text-destructive">{removal.error.message}</p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+            {removal.isPending ? "Removing..." : "Remove"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function ReposPage() {
   useDocumentTitle("Repos");
   const router = useRouter();
+  const [repoToRemove, setRepoToRemove] = useState<RepoSummary | null>(null);
   // Tracks which single repo card's health-report download is in flight (or
   // just failed), so only that one button disables/shows an error -- not a
   // global loading flag that would freeze every other card's buttons too.
@@ -129,6 +172,12 @@ export default function ReposPage() {
                   {repo.module_count} module{repo.module_count === 1 ? "" : "s"}
                 </span>
               </div>
+              {repo.folder_missing && (
+                <p className="text-sm text-destructive">
+                  Folder not found, so nightly scans change nothing here. If the store was moved or deleted, remove
+                  it and scan its new folder.
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                 <span>
                   {repo.enabled_count}/{repo.module_count} enabled
@@ -171,6 +220,18 @@ export default function ReposPage() {
                   >
                     Download SBOM
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRepoToRemove(repo);
+                    }}
+                  >
+                    Remove
+                  </Button>
                 </div>
               </div>
               {reportState?.repoRoot === repo.repo_root && reportState.error && (
@@ -180,6 +241,8 @@ export default function ReposPage() {
           ))}
         </div>
       )}
+
+      {repoToRemove && <RemoveStoreDialog repo={repoToRemove} onClose={() => setRepoToRemove(null)} />}
 
       {overlapQuery.isLoading && <p>Loading...</p>}
       {overlapQuery.isError && <p className="text-destructive">Failed to load module overlap.</p>}
