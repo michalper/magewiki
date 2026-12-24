@@ -16,6 +16,6 @@ return static function (RectorConfig $rectorConfig): void {
     // Anchored to the module (set by run_rector() in public/index.php): a bare
     // '*/vendor/*' also matches a module that itself lives in a store's vendor/,
     // so every module installed by Composer was skipped as a whole.
-    $modulePath = getenv('ANALYZED_MODULE_PATH');
-    $rectorConfig->skip([$modulePath . '/vendor/*', $modulePath . '/Test/*']);
+    $modulePattern = getenv('ANALYZED_MODULE_PATTERN');
+    $rectorConfig->skip([$modulePattern . '/vendor/*', $modulePattern . '/Test/*']);
 };

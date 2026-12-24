@@ -116,6 +116,14 @@ function neon_quote(string $value): string
     return "'" . str_replace("'", "''", $value) . "'";
 }
 
+// PHPStan and Rector match excluded paths with fnmatch(), where "[1]" or "*" in a
+// folder's name isn't literal, so the module's own vendor/ and Test/ were analysed.
+// "?" stands for any one character; only files of this module are matched anyway.
+function glob_path(string $path): string
+{
+    return str_replace(['[', ']', '*'], '?', $path);
+}
+
 // magentoRoot/bootstrapFiles can't be set dynamically via %env(...)% in
 // phpstan.neon itself — confirmed empirically that PHPStan's env()
 // resolution doesn't reliably apply to these two keys (one left the literal,
@@ -162,9 +170,9 @@ function _run_phpstan_with_bootstrap(
         // Test/ is Magento's standard test layout: PHPUnit mock chains are a
         // different concern than the production code these findings are about,
         // and made up 10204 of 11788 findings on a real 828-class module.
-        "    excludePaths:\n        - " . neon_quote($modulePath . '/vendor/*') . "\n" .
-        "        - " . neon_quote($modulePath . '/Test/*') . "\n" .
-        implode('', array_map(fn (string $file): string => '        - ' . neon_quote($file) . "\n", $skipFiles))
+        "    excludePaths:\n        - " . neon_quote(glob_path($modulePath) . '/vendor/*') . "\n" .
+        "        - " . neon_quote(glob_path($modulePath) . '/Test/*') . "\n" .
+        implode('', array_map(fn (string $file): string => '        - ' . neon_quote(glob_path($file)) . "\n", $skipFiles))
     );
     try {
         $result = run_command([
@@ -334,8 +342,9 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
         // happens to appear in the real path (e.g. a parenthesis in a
         // directory name) from being interpreted as part of the pattern
         // instead of matched literally. A comma is escaped for phpcs, which
-        // otherwise splits the pattern there and then skips every file.
-        $quotedModulePath = str_replace(',', '\\,', preg_quote($modulePath, '`'));
+        // otherwise splits the pattern there and then skips every file. A "*" in
+        // the path becomes "." (any one character), as phpcs would rewrite it.
+        $quotedModulePath = str_replace([',', '\\*'], ['\\,', '.'], preg_quote($modulePath, '`'));
         run_command([
             ...with_memory_limit($phpBinary, $root . '/vendor/bin/phpcs'), '--standard=' . ($ownRuleset ?? 'Magento2'),
             '--report=json', '--report-file=' . $reportFile, '--extensions=php',
@@ -361,7 +370,7 @@ function run_phpcs(string $root, string $modulePath, string $phpBinary): array
 function run_rector(string $root, string $modulePath, string $phpBinary): array
 {
     // Read by rector.php, which has no other way to learn the module path.
-    putenv('ANALYZED_MODULE_PATH=' . $modulePath);
+    putenv('ANALYZED_MODULE_PATTERN=' . glob_path($modulePath));
     $result = run_command([
         ...with_memory_limit($phpBinary, $root . '/vendor/bin/rector'), 'process', $modulePath, '--dry-run',
         '--output-format=json', '--config=' . $root . '/rector.php', '--no-progress-bar',
