@@ -132,3 +132,26 @@ test("a store whose folder is gone can be removed", async ({ page }) => {
   await expect(page.getByText("No repos scanned yet.")).toBeVisible();
   await expect(dialog).not.toBeVisible();
 });
+
+
+test("the tables of shared and duplicate modules don't widen the page on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  const name = "Vendor_InventoryConfigurableProductAdminUi";
+  const stores = ["/var/www/html/production", "/var/www/html/staging"].map((repo_root) => ({ repo_root, setup_version: "1.0" }));
+  await page.route("**/modules/overlap", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: [{ name, store_count: 2, version_drift: false, stores }],
+    }),
+  );
+  await page.route("**/modules/duplicate-pairs", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json: [{ module_a_id: 1, module_b_id: 2, module_a_name: name, module_b_name: `${name}Copy`, similarity: 0.95 }],
+    }),
+  );
+
+  await page.goto("/repos");
+  await expect(page.getByText(`${name}Copy`)).toBeAttached();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
