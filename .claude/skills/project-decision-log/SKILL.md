@@ -5263,6 +5263,17 @@ loses Redis, so a short Redis restart used to end the worker for good while
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
 
+**A crashed test suite is a finding (recorded 2026-12-24):** PHPUnit writes its
+report last, so a suite that crashed, exited or ran out of time left none, and that
+was read as "no tests", with the last green numbers kept. It is now a
+`phpunit_failure` with the reason, and the old numbers are cleared. The sidecar
+also drops the tools' stderr: unread, it blocked a tool after 64 KB.
+
+**Missing results are shown where the numbers are (recorded 2026-12-24):** the scan
+result on the Modules page lists the scan's warnings, and Stats says for how many
+modules the PHP checks are incomplete. Before, only the page of a single module
+said so, and a scan without the PHP sidecar looked like a store without problems.
+
 **A scan survives leaving the Modules page (recorded 2026-12-24):** the page used
 to abort its scan on unmount, so the store lock wasn't held for nobody. With
 `cacheComponents` Next only hides a visited page and keeps its state, so this
@@ -5281,6 +5292,32 @@ removal impact, the dependency graph, cleanup candidates and conflicts missed th
 relation (`Magento_Multishipping`: 2 dependents instead of 16). New parsers of
 class names use `class_attribute()`. Existing rows are corrected by the next scan.
 
+**The module description prompt has a size limit (recorded 2026-12-24):** it listed
+every class and file summary, 160,000 tokens for `Magento_Catalog`, more than common
+models accept, so the module could never get a description. Above 200,000 characters
+the longest lists are now shortened to entries spread over the whole module, and the
+prompt says how many are missing. Smaller modules get the exact same prompt, so
+`prompt_version` stays and nothing is analyzed again.
+
+**Chat cost is recorded per call (recorded 2026-12-24):** it used to be written once,
+after the last token, so leaving the page during an answer recorded nothing, although
+the provider bills it, and the monthly budget didn't see it. Every tool round is now
+recorded right after its response. A final answer that is cut off has no usage numbers
+(they come at the end of the stream), so its tokens are counted locally. The one gap
+left is a tool round cancelled before its response arrives.
+
+**Kubernetes: a second `kubectl apply` works (recorded 2026-12-24):**
+
+- **The api pod migrates in an init container**, the worker waits for it. The
+  former `migrate` Job couldn't be changed by a second apply, and as a completed
+  Job it didn't run again on an upgrade.
+- **Postgres uses `strategy: Recreate`.** A changed secret restarts it, and the
+  default starts the new pod next to the old one: two servers on one volume, which
+  corrupted the database in a test.
+- **The demo scan needs `MAGEWIKI_SCAN_ROOT_1`** in the ConfigMap, because scanning
+  outside the configured folders is refused, and it sends `WRITE_ACCESS_TOKEN`.
+  The `k8s-smoke` CI job runs it, with and without a token.
+
 **Modules don't wait forever for a lost job (recorded 2026-12-24):**
 
 - **`resume_stranded_modules` runs at worker start and every 10 minutes.** A module
@@ -5297,3 +5334,9 @@ and the chat's sources show it once there are several stores, without the folder
 of them share (`lib/store-label.ts`); the module page, the compare columns and the CSV
 export always do. The chat's `sources` event carries `repo_root` under the same rule
 as the tool results (`_name_stores`).
+
+**Copies of a module in several stores are one search result (recorded 2026-12-24):**
+the same text of the same module is returned once by `hybrid_search`, with the other
+stores in `same_text_in_other_stores`; a changed copy stays a separate result. Similar
+modules and duplicate pairs count a module once, and prefer the copy from the same
+store. Before, three stores left a third of the results for different content.

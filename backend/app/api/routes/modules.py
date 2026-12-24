@@ -25,6 +25,7 @@ from app.models import (
     ComposerPackageRequirement,
     DiPlugin,
     DiPreference,
+    EventObserver,
     Module,
     ModuleDependency,
     ModuleDocument,
@@ -116,6 +117,8 @@ class ModuleSummary(BaseModel):
     phpunit_tests_run: int | None = None
     phpunit_tests_failed: int | None = None
     phpunit_coverage_percent: float | None = None
+    # PHP tools with no result for this module: its PHP finding counts are incomplete.
+    php_checks_not_run: list[str] = []
     # check_type -> count, e.g. {"phpstan_error": 3, "hardcoded_secret": 1}. A
     # generic dict instead of one flat field per check_type (there were 12,
     # added incrementally across Phases 9/10/12 — CLAUDE.md's own Phase 12
@@ -324,9 +327,6 @@ class FindingsByPathResponse(BaseModel):
 
 
 class ModuleDetail(ModuleSummary):
-    # PHP tools whose findings are missing because they gave no result, not
-    # because the code is clean.
-    php_checks_not_run: list[str] = []
     license: list[str] | None = None
     homepage: str | None = None
     authors: list[str] = []
@@ -536,15 +536,16 @@ async def list_modules(
         .correlate(Module)
         .scalar_subquery()
     )
+    # What the module page lists: declarations in di.xml and events.xml, not classes.
     plugin_count = (
-        select(func.count(PhpClass.id))
-        .where(PhpClass.module_id == Module.id, PhpClass.is_plugin.is_(True))
+        select(func.count(DiPlugin.id))
+        .where(DiPlugin.module_id == Module.id)
         .correlate(Module)
         .scalar_subquery()
     )
     observer_count = (
-        select(func.count(PhpClass.id))
-        .where(PhpClass.module_id == Module.id, PhpClass.is_observer.is_(True))
+        select(func.count(EventObserver.id))
+        .where(EventObserver.module_id == Module.id)
         .correlate(Module)
         .scalar_subquery()
     )
@@ -659,6 +660,7 @@ async def list_modules(
                 phpunit_tests_run=module.phpunit_tests_run,
                 phpunit_tests_failed=module.phpunit_tests_failed,
                 phpunit_coverage_percent=module.phpunit_coverage_percent,
+                php_checks_not_run=module.php_checks_not_run,
                 finding_counts=counts_by_module.get(module.id, {}),
             )
         )
@@ -1202,8 +1204,8 @@ async def get_module(module_id: int, session: AsyncSession = Depends(get_session
         composer_autoload_psr4=module.composer_autoload_psr4 or {},
         composer_allow_plugins=module.composer_allow_plugins or {},
         class_count=len(classes),
-        plugin_count=sum(1 for c in classes if c.is_plugin),
-        observer_count=sum(1 for c in classes if c.is_observer),
+        plugin_count=len(plugins),
+        observer_count=len(observers),
         last_scanned_at=module.last_scanned_at,
         tags=_extract_tags(doc_row),
         has_readme=module.has_readme,

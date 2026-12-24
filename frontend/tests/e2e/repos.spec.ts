@@ -85,3 +85,15 @@ test("the duplicate-modules table is omitted when no module has been embedded", 
   await expect(page.getByRole("heading", { name: "Repos" })).toBeVisible();
   await expect(page.getByText("Possible duplicate modules")).not.toBeVisible();
 });
+
+test("the pages with a store's path and actions don't scroll sideways on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const [path, loaded] of [
+    ["/repos", "Check upgrade impact"],
+    ["/modules", /Scannable under/],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByText(loaded).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  }
+});

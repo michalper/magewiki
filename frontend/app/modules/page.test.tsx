@@ -656,6 +656,32 @@ describe("ModulesPage", () => {
       );
     });
 
+    it.each([
+      [["Vendor_B: bad module.xml"], "1 warning"],
+      [["Vendor_B: bad module.xml", "PHP checks (phpstan) gave no result for 2 module(s)"], "2 warnings"],
+    ])("lists the warnings of a finished scan", async (warnings, heading) => {
+      mockApi();
+      streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ScanStreamEvent) => void) => {
+        onEvent({
+          event: "done",
+          result: {
+            repository: "/sites/store-a", duration_seconds: 1, modules_found: 1, modules_created: 1, modules_updated: 0,
+            classes_total: 0, plugins_total: 0, observers_total: 0, tasks_enqueued: 1, warnings, modules: [],
+            stores_scanned: 1,
+          },
+        });
+      });
+      const user = userEvent.setup();
+      renderWithQueryClient(<ModulesPage />);
+
+      await waitFor(() => expect(screen.getByLabelText("Path to scan")).toBeInTheDocument());
+      await user.type(screen.getByLabelText("Path to scan"), "/sites/store-a");
+      await user.click(screen.getByRole("button", { name: "Scan" }));
+
+      expect(await screen.findByText(heading)).toBeInTheDocument();
+      for (const warning of warnings) expect(screen.getByText(warning)).toBeInTheDocument();
+    });
+
     it("throttles the modules-list refetch to every 5th module event", async () => {
       mockApi();
       streamSseMock.mockImplementation(async (_url, _body, onEvent: (e: ScanStreamEvent) => void) => {

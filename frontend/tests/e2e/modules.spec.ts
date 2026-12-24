@@ -29,6 +29,25 @@ test("scanning the configured fixture through the UI shows real progress and a r
   await expect(page.getByText(/Found \d+ modules? \(\d+ created, \d+ updated\)/)).toBeVisible({ timeout: 30_000 });
 });
 
+test("the warnings of a finished scan are listed", async ({ page }) => {
+  // The seeded fixtures scan without warnings, so the result is made up here.
+  const result = {
+    repository: "/store", duration_seconds: 1, modules_found: 1, modules_created: 1, modules_updated: 0,
+    classes_total: 0, plugins_total: 0, observers_total: 0, tasks_enqueued: 0, modules: [], stores_scanned: 1,
+    warnings: ["PHP checks (phpstan) gave no result for 1 module(s): Vendor_Module."],
+  };
+  await page.route("**/scan/stream", (route) =>
+    route.fulfill({ contentType: "text/event-stream", body: `event: done\ndata: ${JSON.stringify({ result })}\n\n` }),
+  );
+
+  await page.goto("/modules");
+  await page.getByLabel("Path to scan").fill("/store");
+  await page.getByRole("button", { name: "Scan", exact: true }).click();
+
+  await expect(page.getByText("1 warning", { exact: true })).toBeVisible();
+  await expect(page.getByText("PHP checks (phpstan) gave no result for 1 module(s): Vendor_Module.")).toBeVisible();
+});
+
 test("a scan keeps running while the user looks at another page", async ({ page }) => {
   // Held back until the user has left the page and returned.
   let finishScan = () => {};

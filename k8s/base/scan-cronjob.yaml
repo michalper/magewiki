@@ -21,12 +21,23 @@ spec:
           containers:
             - name: curl
               image: curlimages/curl:8.10.1
+              env:
+                - name: WRITE_ACCESS_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: magewiki-secrets
+                      key: WRITE_ACCESS_TOKEN
+                      optional: true
               args:
-                - -sf
+                # Fails on an error response, and still prints what it says.
+                - -sS
+                - --fail-with-body
                 - -X
                 - POST
                 - http://api:8000/scan
                 - -H
                 - "Content-Type: application/json"
+                - -H
+                - "X-Access-Token: $(WRITE_ACCESS_TOKEN)"
                 - -d
                 - '{"path": "/app/tests/fixtures/demo-store"}'
