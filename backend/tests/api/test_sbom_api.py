@@ -96,3 +96,18 @@ async def test_get_repo_sbom_404s_for_an_unknown_repo_root():
         response = await client.get("/repos/sbom", params={"repo_root": "/tmp/does-not-exist"})
 
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_the_file_is_named_after_a_folder_with_letters_outside_latin(sbom_fixture, db_session):
+    repo_root, module = sbom_fixture
+    module.repo_root = f"{repo_root}/caf\u00e9-\u0142\u00f3d\u017a"
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/repos/sbom", params={"repo_root": module.repo_root})
+
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        "attachment; filename=\"sbom-caf_-__d_.json\"; filename*=UTF-8''sbom-caf%C3%A9-%C5%82%C3%B3d%C5%BA.json"
+    )

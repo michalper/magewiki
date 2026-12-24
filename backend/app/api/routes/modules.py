@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -798,10 +799,15 @@ async def get_repo_sbom(repo_root: str, session: AsyncSession = Depends(get_sess
     sbom = build_cyclonedx_sbom(repo_root, components, requirements)
 
     safe_name = "".join(c if c.isalnum() or c in "-_." else "_" for c in Path(repo_root).name) or "sbom"
+    # A header holds only Latin letters; `filename*` carries the real name.
+    ascii_name = "".join(c if c.isascii() else "_" for c in safe_name)
     return JSONResponse(
         content=sbom,
         media_type="application/vnd.cyclonedx+json",
-        headers={"Content-Disposition": f'attachment; filename="sbom-{safe_name}.json"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="sbom-{ascii_name}.json"; '
+            f"filename*=UTF-8''sbom-{quote(safe_name)}.json"
+        },
     )
 
 
