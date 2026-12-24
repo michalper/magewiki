@@ -58,14 +58,15 @@ $phpBinary = in_array($phpBinaryRaw, ['php83', 'php84', 'php85'], true) ? $phpBi
 
 function run_command(array $command): array
 {
-    $descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    // stderr is dropped, not piped: nobody reads it, and a tool that fills the
+    // pipe's 64 KB buffer waits forever.
+    $descriptors = [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']];
     $process = proc_open($command, $descriptors, $pipes);
     if (!is_resource($process)) {
         return ['stdout' => '', 'exit_code' => -1];
     }
     $stdout = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    fclose($pipes[2]);
     proc_close($process);
     return ['stdout' => $stdout === false ? '' : $stdout];
 }
@@ -443,6 +444,15 @@ function run_phpmetrics(string $root, string $modulePath, string $phpBinary): ar
 // process ignoring SIGTERM is exactly the failure mode this exists to catch.
 const PHPUNIT_TIMEOUT_SECONDS = 90;
 
+function why_phpunit_stopped(string $output, float $seconds): string
+{
+    if ($seconds >= PHPUNIT_TIMEOUT_SECONDS) {
+        return 'still running after ' . PHPUNIT_TIMEOUT_SECONDS . ' seconds';
+    }
+    $errors = preg_grep('/\berror\b/i', explode("\n", $output)) ?: ['no error message'];
+    return mb_substr(trim(reset($errors)), 0, 500);
+}
+
 function run_phpunit(string $modulePath, string $phpBinary): array
 {
     // Deliberately the MODULE's own vendor/bin/phpunit + its own
@@ -497,10 +507,12 @@ function run_phpunit(string $modulePath, string $phpBinary): array
         . 'proc_nice,proc_terminate,proc_close';
 
     try {
-        run_command([
+        $started = microtime(true);
+        $output = run_command([
             'timeout', '-s', 'KILL', '-k', '5', (string) PHPUNIT_TIMEOUT_SECONDS,
             $phpBinary,
             '-d', 'memory_limit=512M',
+            '-d', 'display_errors=stdout', // for why_phpunit_stopped()
             '-d', "disable_functions=$disabledFunctions",
             '-d', 'pcov.enabled=1',
             // Must match the module's own phpunit.xml <source><include> base
@@ -518,7 +530,8 @@ function run_phpunit(string $modulePath, string $phpBinary): array
             '--log-junit=' . $junitFile,
             '--coverage-clover=' . $cloverFile,
             $unitTestDir,
-        ]);
+        ])['stdout'];
+        $seconds = microtime(true) - $started;
 
         $junit = is_file($junitFile) ? @simplexml_load_file($junitFile) : false;
         $clover = is_file($cloverFile) ? @simplexml_load_file($cloverFile) : false;
@@ -535,10 +548,9 @@ function run_phpunit(string $modulePath, string $phpBinary): array
     }
 
     if ($junit === false) {
-        // No parseable JUnit report at all means phpunit never produced real
-        // output (crashed before running anything, or was killed by the
-        // timeout) -- nothing real to report, not a zero-test "pass".
-        return ['executed' => false];
+        // PHPUnit writes its report at the very end, so without one the suite
+        // didn't get there. That is a problem to report, not "no tests".
+        return ['executed' => true, 'stopped' => why_phpunit_stopped($output, $seconds)];
     }
 
     // Every individual <testcase>, not the aggregate counts on any one

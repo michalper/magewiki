@@ -5263,6 +5263,12 @@ loses Redis, so a short Redis restart used to end the worker for good while
   whole stack recreates every container each time, Redis included, and with it
   the queued analysis jobs are lost.
 
+**A crashed test suite is a finding (recorded 2026-12-24):** PHPUnit writes its
+report last, so a suite that crashed, exited or ran out of time left none, and that
+was read as "no tests", with the last green numbers kept. It is now a
+`phpunit_failure` with the reason, and the old numbers are cleared. The sidecar
+also drops the tools' stderr: unread, it blocked a tool after 64 KB.
+
 **Missing results are shown where the numbers are (recorded 2026-12-24):** the scan
 result on the Modules page lists the scan's warnings, and Stats says for how many
 modules the PHP checks are incomplete. Before, only the page of a single module
