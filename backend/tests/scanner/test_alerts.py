@@ -5,8 +5,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 import pytest
+from redis.exceptions import RedisError
 
 from app.scanner.alerts import (
+    ALERT_RETRY_SECONDS,
     FindingIncrease,
     ModuleAlert,
     compute_alert_increases,
@@ -129,10 +131,27 @@ async def test_sends_exactly_one_post_with_the_expected_payload_shape(monkeypatc
     ]
 
 
+class _FakePool:
+    def __init__(self, error: Exception | None = None):
+        self.jobs: list[tuple] = []
+        self._error = error
+
+    async def enqueue_job(self, *args, **kwargs):
+        if self._error:
+            raise self._error
+        self.jobs.append((args, kwargs))
+
+
 @pytest.mark.asyncio
-async def test_an_http_error_is_swallowed_not_raised(monkeypatch):
-    client = _FakeAsyncClient(raise_error=True)
+@pytest.mark.parametrize("queue_error", [None, RedisError("down")])
+async def test_an_undelivered_alert_is_queued_and_never_fails_the_scan(monkeypatch, caplog, queue_error):
+    client, pool = _FakeAsyncClient(raise_error=True), _FakePool(queue_error)
     monkeypatch.setattr("app.scanner.alerts.httpx.AsyncClient", lambda *a, **k: client)
+
+    async def _get_pool():
+        return pool
+
+    monkeypatch.setattr("app.scanner.alerts.get_arq_pool", _get_pool)
     module_alerts = [
         ModuleAlert(
             module_id=1,
@@ -141,7 +160,16 @@ async def test_an_http_error_is_swallowed_not_raised(monkeypatch):
         )
     ]
 
-    await send_quality_alert("https://example.com/webhook", "/repo", module_alerts)  # must not raise
+    await send_quality_alert("https://example.com/webhook-secret", "/repo", module_alerts)
+
+    if queue_error:
+        assert "it is lost" in caplog.text
+    else:
+        [((name, payload), options)] = pool.jobs
+        assert name == "resend_quality_alert"
+        assert payload["modules"][0]["module_name"] == "Vendor_Module"
+        assert options == {"_defer_by": ALERT_RETRY_SECONDS}
+    assert "webhook-secret" not in caplog.text
 
 
 # --- Real network delivery, not a fake httpx client -- a real socket, a

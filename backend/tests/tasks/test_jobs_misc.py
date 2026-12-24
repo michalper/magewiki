@@ -1,16 +1,19 @@
 from pathlib import Path
 
+import httpx
 import pytest
 from arq import Retry
 from sqlalchemy import select, update
 
 from app.models import Chunk, PhpClass, PhpClassMethod
+from app.scanner.alerts import ALERT_RETRY_SECONDS
 from app.scanner.orchestrator import ScanAlreadyInProgressError
 from app.tasks import jobs as jobs_module
 from app.tasks.jobs import (
     SCAN_RETRY_SECONDS,
     embed_chunks,
     refresh_magento_release_cache,
+    resend_quality_alert,
     scan_repository_job,
 )
 from tests.tasks.test_jobs_embed_chunks import _fake_embed_texts_batch, _reach_embedding_state
@@ -127,3 +130,26 @@ async def test_refresh_magento_release_cache_fetches_and_commits_when_a_release_
 
     assert ("php", "2.4.8") in calls
     assert ("components", "2.4.8") in calls
+
+
+@pytest.mark.asyncio
+async def test_resend_quality_alert_waits_longer_after_each_failure(monkeypatch):
+    posts = []
+
+    async def _post(url, payload):
+        posts.append((url, payload))
+        if len(posts) == 1:
+            raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(jobs_module, "post_alert", _post)
+    monkeypatch.setattr(jobs_module.settings, "alert_webhook_url", "")
+    await resend_quality_alert({"job_try": 1}, {"text": "x"})
+    assert posts == []
+
+    monkeypatch.setattr(jobs_module.settings, "alert_webhook_url", "https://example.com/webhook")
+    with pytest.raises(Retry) as retry:
+        await resend_quality_alert({"job_try": 3}, {"text": "x"})
+    assert retry.value.defer_score == 3 * ALERT_RETRY_SECONDS * 1000
+
+    await resend_quality_alert({"job_try": 4}, {"text": "x"})
+    assert posts == [("https://example.com/webhook", {"text": "x"})] * 2

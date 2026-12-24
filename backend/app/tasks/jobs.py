@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 from arq import Retry
 from arq.constants import job_key_prefix
 from sqlalchemy import case, delete, func, select, update
@@ -54,6 +55,7 @@ from app.runtime_config import (
     resolve_llm_config,
     resolve_synthesis_llm_config,
 )
+from app.scanner.alerts import ALERT_RETRY_SECONDS, post_alert
 from app.scanner.digest import send_fleet_digest
 from app.scanner.discovery import is_safe_to_read
 from app.scanner.magento_github import (
@@ -577,6 +579,17 @@ async def refresh_magento_release_cache(ctx: dict[str, Any]) -> None:
         await fetch_release_php_constraint(session, tag)
         await fetch_release_component_versions(session, tag)
         await session.commit()
+
+
+async def resend_quality_alert(ctx: dict[str, Any], payload: dict[str, Any]) -> None:
+    """An alert that send_quality_alert couldn't deliver. The address isn't part of
+    the job: it usually contains a secret, and may have been corrected since."""
+    if not settings.alert_webhook_url:
+        return
+    try:
+        await post_alert(settings.alert_webhook_url, payload)
+    except httpx.HTTPError as exc:
+        raise Retry(defer=ALERT_RETRY_SECONDS * ctx["job_try"]) from exc
 
 
 async def prune_module_history(ctx: dict[str, Any]) -> None:
