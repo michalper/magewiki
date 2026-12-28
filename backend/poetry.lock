@@ -5055,20 +5055,21 @@ tests = ["tree-sitter-html (==0.23.2)", "tree-sitter-javascript (==0.25.0)", "tr
 
 [[package]]
 name = "tree-sitter-php"
-version = "0.25.2"
+version = "0.26.0"
 description = "PHP grammar for tree-sitter"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-macosx_10_9_x86_64.whl", hash = "sha256:915f7049c38eb4730452333876810b14182f50668d4d99b387e9364b8fc5057a"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:7286d54a54a955feb24cc24ba5c0cd64c3ddd6a64ec97ffcfcb8675520cc23c1"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:3510792de02afa2903573efbb96353cf9e66e164d5967a0721e392e7ceed591b"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4ecc2f39988615922856de4313adc3eef6f9072c82f4f9098b90e645680c4128"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:024fc0cab9fd6fc189d738859de075cbb830103c1e9335703ba5b6d90d1f700f"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:e75b5f4044e74bb56798daf31d9c613ac1f5f59ae0eac53f73d009ed2d0387ab"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-win_amd64.whl", hash = "sha256:f08f52fcc0660cdc417f5361fb74134f45eea3cdd7b1377f02aa2615329a5c06"},
-    {file = "tree_sitter_php-0.25.2-cp310-abi3-win_arm64.whl", hash = "sha256:f8e6904ecc51d62d5424fa6167356574d1faec6717ea4dbd9894873335b8a4d6"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-macosx_10_9_x86_64.whl", hash = "sha256:dc0f2800f6f07e98ff4730c804503348e1d2b20299c23213537cb1b3cfa2e99e"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:e839e9602c22267aa362073531e3462c6b67e93425fcedafaa50aa11c5cc3c78"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:71d74f7d0f6affe4607a5f6617dacac0322afba3aeca406393e6fd0df38a8093"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:28d7f3d4c385bd1b7548ea92b94db012fc72e7067c4465c23efd77ab4c8ca5df"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:030c108c6764cdd64192e60b0858e38c06adfcb2100027b32dc243232dad1ec9"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:910e311ba295a0714ee0996213a9afba3bbb356be8a960455d30f4a84b0c8a18"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-win_amd64.whl", hash = "sha256:cb53a238c90f25b433159cc105f35694cccdb8c704fcf4aa97aafcc34ca7f45b"},
+    {file = "tree_sitter_php-0.26.0-cp310-abi3-win_arm64.whl", hash = "sha256:e6be9fde3120327202024fb67f8b4df08249ccd429739a2bb67d959a930df0f1"},
+    {file = "tree_sitter_php-0.26.0.tar.gz", hash = "sha256:8bd5d971797c86cef0fa313fb1e87679d7258f2e23c09deef2836eab18c2de1e"},
 ]
 
 [package.extras]
@@ -5620,4 +5621,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "e934403ddcec1e378c65624e6f79e65c9d7a3bd425d3a5e02d3f722b77ac06d4"
+content-hash = "1f24acda35f8fd51b933dae71d562d1aa096b8fc560d8ecb73b8969c79f59b65"
