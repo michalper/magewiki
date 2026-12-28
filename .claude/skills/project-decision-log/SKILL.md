@@ -5490,3 +5490,8 @@ is logged.
 now apply no rules, and every call to the sidecar's `/rector` failed with a 500. `rector.php` uses
 `withPhpSets(php81: true)` instead. Compared on 5 Magento modules and the test module: the
 same 126 files are reported before and after, with one rule fewer in one file.
+
+**Backend Python runtime bumped to 3.14 (recorded 2026-12-28):** the automatic update
+changed only `backend/Dockerfile`, so for a moment the image ran 3.14 while CI tested on 3.13.
+`setup-backend-env` and `container-structure-test.yaml` name the version too and have to
+change together with it. The image check isn't a required one, so it didn't stop the merge.
