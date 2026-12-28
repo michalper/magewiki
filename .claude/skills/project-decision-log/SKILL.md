@@ -5485,3 +5485,8 @@ with an empty body are valid for Magento but not for graphql-core, which then re
 whole file. 12 of 50 real schemas, among them catalog, cart and orders, had no GraphQL
 facts at all. Both spellings are rewritten before parsing; a file that still can't be read
 is logged.
+
+**Rector 2.9.7 emptied `LevelSetList::UP_TO_PHP_*` (recorded 2026-12-28):** the old sets
+now apply no rules, and every call to the sidecar's `/rector` failed with a 500. `rector.php` uses
+`withPhpSets(php81: true)` instead. Compared on 5 Magento modules and the test module: the
+same 126 files are reported before and after, with one rule fewer in one file.
