@@ -10,10 +10,11 @@ updates:
     schedule:
       interval: "weekly"
     ignore:
-      # typescript-eslint, which eslint-config-next needs, doesn't accept
-      # TypeScript 7 yet, so npm install fails. Remove once it does.
+      # openapi-typescript needs TypeScript 5 and typescript-eslint needs a
+      # version below 6.1, so npm install fails with a newer one. Raise the
+      # limit once they accept it.
       - dependency-name: "typescript"
-        versions: [">=7"]
+        versions: [">=6"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
