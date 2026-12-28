@@ -643,16 +643,14 @@ async def list_modules(
     )
     module_rows = rows.all()
     counts_by_module = await _quality_finding_counts_by_module(
-        session, {cast(Module, row[0]).id for row in module_rows}
+        session, {row[0].id for row in module_rows}
     )
 
     summaries = []
     for row in module_rows:
-        # SQLAlchemy's Select[] typing degenerates to `object` per element when
-        # mixing an ORM entity with scalar_subquery()/joined columns like this —
-        # confirmed via reveal_type, not stub incompleteness. cast() is the
-        # type-level fix; zero runtime effect.
-        module = cast(Module, row[0])
+        # Joined scalar_subquery() columns have no precise type here, so they
+        # need a cast(); it has no runtime effect.
+        module = row[0]
         classes = cast(int, row[1])
         plugins = cast(int, row[2])
         observers = cast(int, row[3])
