@@ -9,6 +9,11 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    ignore:
+      # typescript-eslint, which eslint-config-next needs, doesn't accept
+      # TypeScript 7 yet, so npm install fails. Remove once it does.
+      - dependency-name: "typescript"
+        versions: [">=7"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
